@@ -1822,6 +1822,17 @@ async def slot_cart_add(update: Update, context: ContextTypes.DEFAULT_TYPE):
     carts = _cart_get(context)
     existing = [item for cart in carts.values() for item in cart.get("services", [])]
 
+    # Не допускаем повторное добавление той же неэлектро-услуги.
+    if existing and _service_category(sid) != "epilation" and any(
+        str(item.get("service_id")) == sid for item in existing
+    ):
+        await safe_edit(
+            q, context, f"⚠️ Услуга «{service['name']}» уже есть в выбранных услугах.",
+            kb([InlineKeyboardButton("🛍️ Открыть корзину", callback_data="slot:cart_view")],
+               [InlineKeyboardButton("◀️ Вернуться к услугам", callback_data="book:start_services")])
+        )
+        return
+
     # Для первой услуги оставляем простой сценарий выбора мастера.
     if not existing:
         filtered = await _masters_for_service(sid)
@@ -1934,8 +1945,11 @@ async def slot_cart_add(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines.append(f"\nВ одной корзине можно объединить не более {CART_MAX_SERVICES} услуг. "
                      "Текущие корзины сохраняются отдельно.")
 
-    eligible = {mid: data["name"] for mid, data in matrix.items()
-                if sid in data["service_ids"]}
+    eligible = {
+        mid: data["name"] for mid, data in matrix.items()
+        if sid in data["service_ids"]
+        and (mid in carts or len(carts) < 2)
+    }
     rows = [[InlineKeyboardButton(f"➕ Добавить «{service['name']}» — {name}",
                                   callback_data=f"slot:cart_add_to:{sid}:{mid}")]
             for mid, name in _sort_masters(eligible)]
