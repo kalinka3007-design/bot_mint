@@ -1680,12 +1680,8 @@ async def _cart_render_one(update: Update, context: ContextTypes.DEFAULT_TYPE, m
         groups[sid]["count"] += 1
 
     lines = [f"🛍️ Корзина — {mname} ({n_total} из {CART_MAX_SERVICES})", ""]
-    total_time = 0
-    total_price = 0
     for sid in order:
         g = groups[sid]
-        total_time += g["time"] * g["count"]
-        total_price += _parse_price_int(g["price"]) * g["count"]
         if g["count"] == 1:
             line = f"• {g['name']}"
             if g["time"]:
@@ -1695,14 +1691,10 @@ async def _cart_render_one(update: Update, context: ContextTypes.DEFAULT_TYPE, m
         else:
             line = f"• {g['count']} × {g['name']}"
             if g["time"]:
-                line += f" — {_format_duration(g['time'] * g['count'])}"
+                line += f" · по {_format_duration(g['time'])} за услугу"
+            if g["price"]:
+                line += f" · цена за услугу: {g['price']}"
         lines.append(line)
-
-    lines.append("")
-    if total_time:
-        lines.append(f"⏱ Общая длительность: {_format_duration(total_time)}")
-    if total_price:
-        lines.append(f"💰 Сумма: {total_price} ₽")
 
     # Кнопки «✕ Убрать» — по группам
     rows = []
@@ -2444,27 +2436,13 @@ async def slot_cart_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return f"{item['name']} [{category}]"
         return item["name"]
 
-    known_times = [int(item["time"]) for item in services
-                   if isinstance(item.get("time"), (int, float)) and item["time"] > 0]
-    all_times_known = bool(services) and len(known_times) == len(services)
-    total_time = sum(known_times)
-
-    # Сообщение админу
+    # Сообщение админу: перечисляем услуги без суммирования длительности.
     lines = [f"Запишите меня на услуги у мастера {mname} на {date_str} в {t}:"]
     for i, item in enumerate(services, 1):
         line = f"{i}. {_service_label_for_request(item)}"
         if isinstance(item.get("time"), (int, float)) and item["time"] > 0:
             line += f" ({_format_duration(item['time'])})"
         lines.append(line)
-    if all_times_known:
-        lines.append(f"Общая длительность: {_format_duration(total_time)}.")
-    elif total_time:
-        lines.append(
-            f"Известная длительность: {_format_duration(total_time)}; "
-            "длительность остальных услуг не указана — уточнить у администратора."
-        )
-    else:
-        lines.append("Общая длительность не рассчитана — уточнить у администратора.")
     admin_url = chat_url("\n".join(lines))
 
     # Сообщение клиенту
@@ -2478,16 +2456,6 @@ async def slot_cart_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if isinstance(item.get("time"), (int, float)) and item["time"] > 0:
             text += f" — {_format_duration(item['time'])}"
         text += "\n"
-    if all_times_known:
-        text += f"\n⏱ Общая длительность: {_format_duration(total_time)}\n"
-    elif total_time:
-        text += (
-            f"\n⏱ Известная длительность: {_format_duration(total_time)}. "
-            "Время на остальные услуги уточнит администратор.\n"
-        )
-    else:
-        text += "\n⏱ Общая длительность уточняется администратором.\n"
-
     text += ("\n💰 Стоимость: уточните у администратора при подтверждении.\n\n"
              "⚠️ Это ещё не подтверждённая запись.\n\n"
              "Чтобы отправить заявку:\n"
