@@ -185,7 +185,10 @@ class DikidiClient:
             params.append(("services_id[]", sid))
         q = urlencode(params)
         d = await self._get_json(f"{BASE_URL}/ru/ajax/newrecord/get_masters/?{q}")
-        raw = d.get("times", {}).get(str(master_id), [])
+        times_data = d.get("times", {})
+        if not isinstance(times_data, dict):
+            raise DikidiError("В ответе DiKIDI некорректный список времени")
+        raw = times_data.get(str(master_id), [])
         return [str(x) for x in raw] if isinstance(raw, list) else []
 
     async def available_slots(

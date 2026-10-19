@@ -4,6 +4,7 @@ import re
 import time
 import datetime
 import json
+import logging
 from telegram import Update, InlineKeyboardButton
 from telegram.ext import (
     Application, MessageHandler, CommandHandler,
@@ -1475,6 +1476,14 @@ def run_bot():
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     app.add_handler(CallbackQueryHandler(slot_callback, pattern=r"^slot:"))
     app.add_handler(CallbackQueryHandler(universal_callback))
+
+    async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        logging.getLogger("telegram.bot").error(
+            "Необработанная ошибка при обработке обновления",
+            exc_info=context.error,
+        )
+
+    app.add_error_handler(error_handler)
 
     print("✅ Бот запущен!")
     app.run_polling(allowed_updates=Update.ALL_TYPES)

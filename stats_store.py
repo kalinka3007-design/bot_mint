@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import tempfile
 
 MSK = datetime.timezone(datetime.timedelta(hours=3))
 STATS_FILE = os.getenv("STATS_FILE", "stats.json")
@@ -65,8 +66,23 @@ def save() -> None:
     try:
         payload = dict(stats)
         payload["started_at"] = stats["started_at"].isoformat()
-        with open(STATS_FILE, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False)
+        target = os.path.abspath(STATS_FILE)
+        directory = os.path.dirname(target) or "."
+        fd, temp_path = tempfile.mkstemp(
+            prefix=".stats-", suffix=".tmp", dir=directory
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, target)
+        except Exception:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+            raise
     except Exception as e:
         print(f"⚠️ Не удалось сохранить статистику: {e}")
 
