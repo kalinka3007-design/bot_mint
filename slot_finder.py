@@ -238,6 +238,46 @@ async def _masters_for_service(sid: str) -> dict[str, str]:
     return {mid: name for (mid, name), ok in zip(masters.items(), results) if ok}
 
 
+async def _master_service_matrix(service_ids: set[str]) -> dict[str, dict]:
+    """Вернуть мастеров и наборы услуг, которые каждый из них выполняет."""
+    try:
+        masters = await dikidi.get_masters()
+    except DikidiError as e:
+        log.warning("master service matrix: %s", e)
+        return {}
+
+    async def load(mid: str, name: str):
+        try:
+            cats = await dikidi.get_service_categories(mid)
+        except DikidiError as e:
+            log.warning("master %s service matrix: %s", mid, e)
+            return mid, name, set()
+        available = set()
+        for cat in cats.values():
+            available.update(str(service_id) for service_id in cat.get("services", {}))
+        return mid, name, available.intersection(service_ids)
+
+    loaded = await asyncio.gather(*(load(mid, name) for mid, name in masters.items()))
+    return {mid: {"name": name, "service_ids": available}
+            for mid, name, available in loaded}
+
+
+def _service_category(sid: str) -> str:
+    path = SERVICE_PATH.get(sid)
+    return path[1] if path else "other"
+
+
+def _service_entry(sid: str) -> dict:
+    service = SERVICE_BY_ID[sid]
+    return {
+        "service_id": sid,
+        "name": service["name"],
+        "price": service.get("price", ""),
+        "time": service.get("duration"),
+        "parent_code": _service_category(sid),
+    }
+
+
 def _prep_and_abonement_rows(sid: str) -> list:
     rows = []
     path = SERVICE_PATH.get(sid)
@@ -1766,7 +1806,7 @@ async def slot_cart_add_from_state(update: Update, context: ContextTypes.DEFAULT
 
 
 async def slot_cart_add(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Из старой ветки — «В корзину» на карточке услуги. Мастера ещё нет."""
+    """Выбрать мастера для услуги с учётом уже выбранных услуг."""
     q = update.callback_query
     parts = q.data.split(":", 2)
     if len(parts) < 3:
@@ -1779,30 +1819,185 @@ async def slot_cart_add(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         kb([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]))
         return
 
-    filtered = await _masters_for_service(sid)
-    if not filtered:
-        await safe_edit(q, context,
-                        f"⚠️ К сожалению, ни один мастер сейчас не выполняет услугу «{service['name']}».",
-                        kb([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]))
+    carts = _cart_get(context)
+    existing = [item for cart in carts.values() for item in cart.get("services", [])]
+
+    # Для первой услуги оставляем простой сценарий выбора мастера.
+    if not existing:
+        filtered = await _masters_for_service(sid)
+        if not filtered:
+            await safe_edit(
+                q, context,
+                f"⚠️ Не удалось найти мастера для услуги «{service['name']}».\n\n"
+                "Возможно, данные DiKidi временно недоступны. Попробуйте ещё раз "
+                "или напишите администратору.",
+                kb([InlineKeyboardButton("💬 Написать администратору", url=chat_url(
+                    f"Здравствуйте! Помогите записаться на услугу «{service['name']}»."
+                ))],
+                   [InlineKeyboardButton("◀️ Вернуться к услугам", callback_data="book:start_services")],
+                   [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
+            )
+            return
+
+        context.user_data["cart_pending_service"] = _service_entry(sid)
+        rows = [[InlineKeyboardButton(n, callback_data=f"slot:cart_add_to:{sid}:{mid}")]
+                for mid, n in _sort_masters(filtered)]
+        rows.append([InlineKeyboardButton("◀️ Вернуться к услугам", callback_data="book:start_services")])
+        rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
+        await safe_edit(
+            q, context,
+            hp(f"➕ Добавить услугу → {service['name']}",
+               f"У какого мастера добавить «{service['name']}»?\n\nВыберите мастера:"),
+            kb(*rows)
+        )
         return
 
-    sorted_masters = dict(_sort_masters(filtered))
-    context.user_data["cart_pending_service"] = {
-        "service_id": sid, "name": service["name"],
-        "price": service.get("price", ""),
-        "time": service.get("duration"),
-    }
+    selected = existing + [_service_entry(sid)]
+    unique_sids = {str(item.get("service_id")) for item in selected}
+    matrix = await _master_service_matrix(unique_sids)
+    if not matrix:
+        await safe_edit(
+            q, context,
+            "⚠️ Сейчас не удалось получить список услуг мастеров из DiKidi. "
+            "Попробуйте ещё раз чуть позже.",
+            kb([InlineKeyboardButton("🛍️ Открыть корзину", callback_data="slot:cart_view")],
+               [InlineKeyboardButton("💬 Написать администратору", url=chat_url(
+                   "Здравствуйте! Помогите подобрать мастеров для нескольких услуг."
+               ))],
+               [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
+        )
+        return
 
-    rows = [[InlineKeyboardButton(n, callback_data=f"slot:cart_add_to:{sid}:{mid}")]
-            for mid, n in sorted_masters.items()]
+    common = [(mid, data["name"]) for mid, data in matrix.items()
+              if unique_sids.issubset(data["service_ids"])]
+    categories = {_service_category(str(item["service_id"])) for item in selected}
+    can_merge = len(selected) <= CART_MAX_SERVICES
+
+    if common and can_merge:
+        context.user_data["cart_match_pending"] = {
+            "services": selected,
+            "source_mids": list(carts.keys()),
+        }
+        rows = [[InlineKeyboardButton(f"✅ Все услуги у {name}",
+                                      callback_data=f"slot:cart_match:{mid}")]
+                for mid, name in _sort_masters(dict(common))]
+        eligible = {mid: data["name"] for mid, data in matrix.items()
+                    if sid in data["service_ids"]}
+        rows.extend([[InlineKeyboardButton(f"➕ Только новую услугу — {name}",
+                                           callback_data=f"slot:cart_add_to:{sid}:{mid}")]
+                     for mid, name in _sort_masters(eligible)])
+        rows.append([InlineKeyboardButton("🛍️ Открыть корзину", callback_data="slot:cart_view")])
+        rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
+        await safe_edit(
+            q, context,
+            hp("👩 Подбор мастера для всех услуг",
+               "Есть мастер, который выполняет все выбранные услуги. "
+               "Можно объединить их в одну запись у него либо добавить новую услугу "
+               "отдельно к другому мастеру."),
+            kb(*rows)
+        )
+        return
+
+    lines = []
+    if len(categories) > 1:
+        lines.append("Для выбранных услуг из разных категорий общего мастера не найдено. "
+                     "Можно разделить запись между мастерами.")
+        by_category = defaultdict(list)
+        for item in selected:
+            by_category[_service_category(str(item["service_id"]))].append(item["name"])
+        for code, names in by_category.items():
+            title = BOOKING.get(code, {}).get("title", code)
+            lines.append(f"\n{title}: " + ", ".join(names))
+    else:
+        lines.append("Все выбранные услуги относятся к одной категории, но общего мастера "
+                     "для них не найдено. Ниже — мастера, которые выполняют больше всего "
+                     "из выбранных услуг.")
+
+    ranked = sorted(matrix.items(),
+                    key=lambda pair: (-len(pair[1]["service_ids"]), pair[1]["name"].lower()))
+    shown = 0
+    for mid, data in ranked:
+        covered = [item["name"] for item in selected
+                   if str(item["service_id"]) in data["service_ids"]]
+        missing = [item["name"] for item in selected
+                   if str(item["service_id"]) not in data["service_ids"]]
+        if not covered:
+            continue
+        lines.append(f"\n👩 {data['name']}: выполняет — {', '.join(covered)}")
+        if missing:
+            lines.append(f"   Не выполняет: {', '.join(missing)}")
+        shown += 1
+        if shown >= 5:
+            break
+
+    if not can_merge:
+        lines.append(f"\nВ одной корзине можно объединить не более {CART_MAX_SERVICES} услуг. "
+                     "Текущие корзины сохраняются отдельно.")
+
+    eligible = {mid: data["name"] for mid, data in matrix.items()
+                if sid in data["service_ids"]}
+    rows = [[InlineKeyboardButton(f"➕ Добавить «{service['name']}» — {name}",
+                                  callback_data=f"slot:cart_add_to:{sid}:{mid}")]
+            for mid, name in _sort_masters(eligible)]
+    if not rows:
+        lines.append("\nДля новой услуги подходящий мастер не найден. "
+                     "Лучше уточнить возможность записи у администратора.")
+        rows.append([InlineKeyboardButton("💬 Написать администратору", url=chat_url(
+            "Здравствуйте! Помогите подобрать мастеров для выбранных услуг."
+        ))])
+    rows.append([InlineKeyboardButton("🛍️ Открыть корзину", callback_data="slot:cart_view")])
     rows.append([InlineKeyboardButton("◀️ Вернуться к услугам", callback_data="book:start_services")])
     rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
+    await safe_edit(q, context, hp("👩 Подбор мастеров", "\n".join(lines)), kb(*rows))
 
-    await safe_edit(q, context,
-                    hp(f"➕ Добавить услугу → {service['name']}",
-                       f"У какого мастера добавить «{service['name']}»?\n\n"
-                       f"Выберите мастера:"),
-                    kb(*rows))
+
+async def slot_cart_match(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Объединить выбранные услуги в корзину общего мастера."""
+    q = update.callback_query
+    parts = q.data.split(":", 2)
+    mid = parts[2] if len(parts) == 3 else ""
+    pending = context.user_data.pop("cart_match_pending", None)
+    if not mid or not isinstance(pending, dict) or not pending.get("services"):
+        await safe_edit(
+            q, context, "⚠️ Сессия подбора устарела. Откройте список услуг и попробуйте ещё раз.",
+            kb([InlineKeyboardButton("🛍️ Открыть корзину", callback_data="slot:cart_view")],
+               [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
+        )
+        return
+
+    services = pending["services"]
+    if len(services) > CART_MAX_SERVICES:
+        await safe_edit(q, context, f"⚠️ В одной корзине можно объединить не более {CART_MAX_SERVICES} услуг.",
+                        kb([InlineKeyboardButton("🛍️ Открыть корзину", callback_data="slot:cart_view")]))
+        return
+
+    try:
+        masters = await dikidi.get_masters()
+        cats = await dikidi.get_service_categories(mid)
+    except DikidiError as e:
+        log.warning("cart match recheck for %s: %s", mid, e)
+        await safe_edit(q, context, "⚠️ Не удалось перепроверить услуги мастера в DiKidi. Попробуйте ещё раз.",
+                        kb([InlineKeyboardButton("🛍️ Открыть корзину", callback_data="slot:cart_view")],
+                           [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]))
+        return
+
+    available = set()
+    for cat in cats.values():
+        available.update(str(service_id) for service_id in cat.get("services", {}))
+    required = {str(item["service_id"]) for item in services}
+    if not required.issubset(available):
+        await safe_edit(q, context, "⚠️ Список услуг мастера изменился. Повторите подбор мастера.",
+                        kb([InlineKeyboardButton("🛍️ Открыть корзину", callback_data="slot:cart_view")],
+                           [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]))
+        return
+
+    current_carts = _cart_get(context)
+    for source_mid in pending.get("source_mids", []):
+        current_carts.pop(source_mid, None)
+    current_carts[mid] = {"master_name": masters.get(mid, "Мастер"), "services": services}
+    context.user_data["carts"] = current_carts
+    _cart_touch(context)
+    await _render_cart_added(update, context, mid, "book:start_services")
 
 
 async def slot_cart_add_to(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2360,6 +2555,9 @@ async def slot_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # ---------- КОРЗИНА ----------
         if data.startswith("slot:cart_view:"):
             await slot_cart_view_master(update, context)
+            return
+        if data.startswith("slot:cart_match:"):
+            await slot_cart_match(update, context)
             return
         if data.startswith("slot:cart_add_to:"):
             await slot_cart_add_to(update, context)
