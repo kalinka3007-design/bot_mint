@@ -298,7 +298,9 @@ def main_menu_keyboard(user_id=None):
 
 MAIN_TEXT = (
     "👋 Добро пожаловать в MintGlow!\n\n"
-    "Выберите, что вас интересует:\n\n"
+    "Поможем выбрать процедуру, найти мастера "
+    "и подобрать удобное время.\n\n"
+    "Выберите, с чего хотите начать.\n\n"
     "💡 Не нашли нужное? Нажмите «✍️ Задать вопрос»."
 )
 
@@ -368,7 +370,7 @@ async def universal_callback(update, context):
             if not ADMIN_ID or query.from_user.id != ADMIN_ID:
                 return
             await safe_edit(query, context, build_report(),
-                            kb([InlineKeyboardButton("🏠 В начало",
+                            kb([InlineKeyboardButton("🏠 Главное меню",
                                                        callback_data="main:menu")]))
             return
         if data == "main:booking":
@@ -473,11 +475,17 @@ async def show_booking(update, context):
     """Развилка: старая ветка (услуга первой) или новая (мастер первым)."""
     query = update.callback_query
     rows = [
-        [InlineKeyboardButton("📋 Выбрать услугу",  callback_data="book:start_services")],
-        [InlineKeyboardButton("👩 Выбрать мастера", callback_data="slot:start")],
+        [InlineKeyboardButton(
+            "📋 Выбрать услугу — знаю, что хочу",
+            callback_data="book:start_services",
+        )],
+        [InlineKeyboardButton(
+            "👩 Выбрать мастера — есть предпочтения",
+            callback_data="slot:start",
+        )],
     ]
     rows.extend(_cart_rows(context))
-    rows.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+    rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
     await safe_edit(
         query, context,
         hp("📅 Хочу записаться",
@@ -499,7 +507,7 @@ async def booking_callback(update, context):
             rows.append([InlineKeyboardButton(cat["title"], callback_data=f"book:{code}")])
         rows.extend(_cart_rows(context))
         rows.append([InlineKeyboardButton("◀️ Назад", callback_data="main:booking")])
-        rows.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+        rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await safe_edit(
             query, context,
             hp("📅 Хочу записаться", "📅 Выберите тип услуги:"),
@@ -540,7 +548,7 @@ async def booking_callback(update, context):
                                                 callback_data=f"prep:{code}")])
         rows.extend(_cart_rows(context))
         rows.append([InlineKeyboardButton("◀️ К категориям", callback_data="book:start_services")])
-        rows.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+        rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
         hint = "Выберите раздел:" if "sub" in cat else "Выберите услугу:"
         await safe_edit(
@@ -579,7 +587,7 @@ async def booking_callback(update, context):
         rows.extend(_cart_rows(context))
         rows.append([InlineKeyboardButton(f"◀️ К {parent['title']}",
                                             callback_data=f"book:{parent_code}")])
-        rows.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+        rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
         header = f"{sub['title']}\n\n"
         if sub.get("description"):
@@ -615,7 +623,7 @@ async def booking_callback(update, context):
         rows.extend(_cart_rows(context))
         rows.append([InlineKeyboardButton(f"◀️ К {sub['title']}",
                                             callback_data=f"sub:{parent_code}:{sub_code}")])
-        rows.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+        rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
         header = f"{sub2['title']}\n\n"
         if sub2.get("description"):
@@ -720,11 +728,11 @@ async def show_service_result(query, context, service, service_callback,
         )
         msrv_cb = f"slot:msrv:{sid}:{service_callback}"
         if len(msrv_cb.encode("utf-8")) <= MAX_CALLBACK_LEN:
-            keyboard.append([InlineKeyboardButton("🔎 Проверить свободные окна",
+            keyboard.append([InlineKeyboardButton("👩 Выбрать мастера и время",
                                                    callback_data=msrv_cb)])
         cart_cb = f"slot:cart_add:{sid}"
         if len(cart_cb.encode("utf-8")) <= MAX_CALLBACK_LEN:
-            keyboard.append([InlineKeyboardButton("🛍️ В корзину",
+            keyboard.append([InlineKeyboardButton("➕ Добавить услугу в список",
                                                    callback_data=cart_cb)])
     else:
         text = (
@@ -743,7 +751,7 @@ async def show_service_result(query, context, service, service_callback,
     keyboard.extend(_cart_rows(context))
     keyboard.append([InlineKeyboardButton(f"◀️ К {back_title}",
                                             callback_data=back_callback)])
-    keyboard.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+    keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
     await safe_edit(query, context, hp(breadcrumb, text), kb(*keyboard))
 
@@ -793,7 +801,7 @@ async def show_subscription_calc(update, context):
                               callback_data=f"buy:10:{service_callback}")],
         [InlineKeyboardButton(f"◀️ Вернуться к {short_name}",
                               callback_data=service_callback)],
-        [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
 
     await safe_edit(
@@ -848,7 +856,7 @@ async def process_buy_subscription(update, context):
         [InlineKeyboardButton("💬 Отправить администратору", url=buy_url)],
         [InlineKeyboardButton("◀️ Вернуться к абонементу",
                               callback_data=f"sub_calc:{service_callback}")],
-        [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
 
     await safe_edit(
@@ -868,7 +876,7 @@ async def show_prep_menu(update, context):
         [InlineKeyboardButton("⚡ Электроэпиляция", callback_data="prep:epilation")],
         [InlineKeyboardButton("💡 Лазерная эпиляция", callback_data="prep:laser")],
         [InlineKeyboardButton("🌿 Депиляция", callback_data="prep:depilation")],
-        [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
         query, context,
@@ -918,7 +926,7 @@ async def prep_callback(update, context):
         callback_data=after_cb
     )])
     keyboard.append([InlineKeyboardButton("◀️ К подготовке", callback_data="main:prep")])
-    keyboard.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+    keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
     await safe_edit(
         query, context,
@@ -937,7 +945,7 @@ async def show_after_menu(update, context):
         [InlineKeyboardButton("⚡ Электроэпиляция", callback_data="after:epilation")],
         [InlineKeyboardButton("💡 Лазерная эпиляция", callback_data="after:laser")],
         [InlineKeyboardButton("🌿 Депиляция", callback_data="after:depilation")],
-        [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
         query, context,
@@ -987,7 +995,7 @@ async def after_callback(update, context):
         callback_data=prep_cb
     )])
     keyboard.append([InlineKeyboardButton("◀️ К уходу", callback_data="main:after")])
-    keyboard.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+    keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
     await safe_edit(
         query, context,
@@ -1008,7 +1016,7 @@ async def show_price_menu(update, context):
         [InlineKeyboardButton("🌿 Депиляция (воск)", callback_data="price:depilation")],
         [InlineKeyboardButton("🔸 Эстетика тела", callback_data="price:body")],
         [InlineKeyboardButton("🔹 Эстетика лица", callback_data="price:cosmetology")],
-        [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
         query, context,
@@ -1030,7 +1038,7 @@ async def price_callback(update, context):
         keyboard.append([InlineKeyboardButton("📦 Узнать про абонемент",
                                               callback_data="promo:subscriptions")])
     keyboard.append([InlineKeyboardButton("◀️ К прайс-листу", callback_data="main:price")])
-    keyboard.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+    keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
     await safe_edit(
         query, context,
@@ -1053,7 +1061,7 @@ async def show_promo_menu(update, context):
         [InlineKeyboardButton("🎁 Подарочный сертификат", callback_data="promo:certificate")],
         [InlineKeyboardButton("👯 Приведи подругу", callback_data="promo:friend")],
         [InlineKeyboardButton("📢 Другие акции", callback_data="promo:other")],
-        [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
         query, context,
@@ -1077,7 +1085,7 @@ async def promo_callback(update, context):
             [InlineKeyboardButton("Stilistic", url=URL_REVIEW_STILISTIC)],
             [InlineKeyboardButton("💬 Сообщить об отзыве", url=URL_REVIEW)],
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     elif code == "new":
         keyboard = [
@@ -1085,31 +1093,31 @@ async def promo_callback(update, context):
                                   callback_data="book:epilation")],
             [InlineKeyboardButton("💬 Узнать подробнее", url=URL_NEW_MASTER)],
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     elif code == "subscriptions":
         keyboard = [
             [InlineKeyboardButton("💬 Узнать подробнее", url=URL_SUBSCRIPTION)],
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     elif code == "bonus":
         keyboard = [
             [InlineKeyboardButton("💬 Узнать баланс бонусов", url=URL_BONUS_BALANCE)],
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     elif code == "certificate":
         keyboard = [
             [InlineKeyboardButton("💬 Купить сертификат", url=URL_CERTIFICATE)],
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     elif code == "friend":
         keyboard = [
             [InlineKeyboardButton("💬 Сообщить администратору", url=URL_FRIEND)],
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     elif code == "other":
         keyboard = [
@@ -1118,12 +1126,12 @@ async def promo_callback(update, context):
             [InlineKeyboardButton("📸 Instagram", url=URL_INSTAGRAM)],
             [InlineKeyboardButton("🅥 VK", url=URL_VK)],
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     else:
         keyboard = [
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
 
     await safe_edit(query, context, hp(f"🎁 Акции → {code}", text), kb(*keyboard))
@@ -1142,7 +1150,7 @@ async def show_about_menu(update, context):
         [InlineKeyboardButton("📢 Мы в соцсетях",            callback_data="about:social")],
         [InlineKeyboardButton("❓ Ответы про запись и оплату", callback_data="about:faq")],
         [InlineKeyboardButton("📖 Отзывы клиентов",          callback_data="about:client_reviews")],
-        [InlineKeyboardButton("🏠 В начало",                 callback_data="main:menu")],
+        [InlineKeyboardButton("🏠 Главное меню",                 callback_data="main:menu")],
     ]
     await safe_edit(
         query, context,
@@ -1161,7 +1169,7 @@ async def about_callback(update, context):
             keyboard.append([InlineKeyboardButton(m["title"], callback_data=f"master:{code}")])
         keyboard.append([InlineKeyboardButton("◀️ К разделу «О студии»",
                                               callback_data="main:about")])
-        keyboard.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+        keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await safe_edit(
             query, context,
             hp("ℹ️ О студии → Наши мастера",
@@ -1176,7 +1184,7 @@ async def about_callback(update, context):
             [InlineKeyboardButton("🗺 Яндекс.Карты", url=URL_MAPS_YANDEX)],
             [InlineKeyboardButton("🗺 Google Maps", url=URL_MAPS_GOOGLE)],
             [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await safe_edit(query, context, hp("ℹ️ О студии → Как добраться", ADDRESS_TEXT), kb(*keyboard))
         return
@@ -1198,7 +1206,7 @@ async def about_callback(update, context):
             [InlineKeyboardButton("Stilistic", url=URL_REVIEW_STILISTIC)],
             [InlineKeyboardButton("💬 Сообщить об отзыве", url=URL_REVIEW)],
             [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await safe_edit(query, context, hp("ℹ️ О студии → Оставить отзыв", text), kb(*keyboard))
         return
@@ -1215,7 +1223,7 @@ async def about_callback(update, context):
             [InlineKeyboardButton("📸 Instagram", url=URL_INSTAGRAM)],
             [InlineKeyboardButton("🅥 VK", url=URL_VK)],
             [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await safe_edit(query, context, hp("ℹ️ О студии → Соцсети", text), kb(*keyboard))
         return
@@ -1228,7 +1236,7 @@ async def about_callback(update, context):
             [InlineKeyboardButton("Можно ли записаться день в день?", callback_data="faq:same_day")],
             [InlineKeyboardButton("Как связаться с администратором?", callback_data="faq:contact")],
             [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await safe_edit(
             query, context,
@@ -1246,7 +1254,7 @@ async def about_callback(update, context):
         keyboard = [
             [InlineKeyboardButton("📖 Читать отзывы", url=URL_CLIENT_REVIEWS)],
             [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await safe_edit(query, context, hp("ℹ️ О студии → Отзывы клиентов", text), kb(*keyboard))
         return
@@ -1263,7 +1271,7 @@ async def master_callback(update, context):
     keyboard = [
         [InlineKeyboardButton("📅 Записаться", url=DIKIDI_URL)],
         [InlineKeyboardButton("◀️ К мастерам", callback_data="about:masters")],
-        [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
         query, context,
@@ -1288,7 +1296,7 @@ async def faq_callback(update, context):
             [InlineKeyboardButton("💬 WhatsApp", url=URL_WHATSAPP)],
             [InlineKeyboardButton("📱 МАХ", url=URL_MAX)],
             [InlineKeyboardButton("◀️ К вопросам", callback_data="about:faq")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await safe_edit(query, context, hp("ℹ️ О студии → FAQ → Связь", text), kb(*keyboard))
         return
@@ -1300,30 +1308,30 @@ async def faq_callback(update, context):
             [InlineKeyboardButton("🔄 Перенести запись", url=URL_TRANSFER)],
             [InlineKeyboardButton("❌ Отменить запись", url=URL_CANCEL)],
             [InlineKeyboardButton("◀️ К вопросам", callback_data="about:faq")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     elif code == "pay":
         keyboard = [
             [InlineKeyboardButton("💬 Написать администратору", url=URL_PAYMENT)],
             [InlineKeyboardButton("◀️ К вопросам", callback_data="about:faq")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     elif code == "late":
         keyboard = [
             [InlineKeyboardButton("💬 Написать администратору", url=URL_LATE)],
             [InlineKeyboardButton("◀️ К вопросам", callback_data="about:faq")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     elif code == "same_day":
         keyboard = [
             [InlineKeyboardButton("💬 Написать администратору", url=URL_SAME_DAY)],
             [InlineKeyboardButton("◀️ К вопросам", callback_data="about:faq")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
     else:
         keyboard = [
             [InlineKeyboardButton("◀️ К вопросам", callback_data="about:faq")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
 
     await safe_edit(query, context, hp("ℹ️ О студии → FAQ", text), kb(*keyboard))
@@ -1341,7 +1349,7 @@ async def show_ask(update, context):
     )
     keyboard = [
         [InlineKeyboardButton("💬 Написать администратору", url=URL_QUESTION)],
-        [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(query, context, hp("✍️ Задать вопрос", text), kb(*keyboard))
 
@@ -1365,7 +1373,7 @@ async def handle_message(update, context):
             [InlineKeyboardButton("👩 Выбрать мастера", callback_data="slot:start")],
         ]
         rows.extend(_cart_rows(context))
-        rows.append([InlineKeyboardButton("🏠 В начало", callback_data="main:menu")])
+        rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await update.message.reply_text(
             hp("📅 Хочу записаться", "📅 Хочу записаться\n\nКак вам удобнее выбрать?"),
             reply_markup=kb(*rows)
@@ -1377,7 +1385,7 @@ async def handle_message(update, context):
             [InlineKeyboardButton("⚡ Электроэпиляция", callback_data="prep:epilation")],
             [InlineKeyboardButton("💡 Лазерная эпиляция", callback_data="prep:laser")],
             [InlineKeyboardButton("🌿 Депиляция", callback_data="prep:depilation")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await update.message.reply_text(
             hp("📚 Подготовка к эпиляции", "📚 Подготовка к эпиляции\n\nВыберите тип:"),
@@ -1390,7 +1398,7 @@ async def handle_message(update, context):
             [InlineKeyboardButton("⚡ Электроэпиляция", callback_data="after:epilation")],
             [InlineKeyboardButton("💡 Лазерная эпиляция", callback_data="after:laser")],
             [InlineKeyboardButton("🌿 Депиляция", callback_data="after:depilation")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await update.message.reply_text(
             hp("💆 Уход после эпиляции", "💆 Уход после эпиляции\n\nВыберите тип:"),
@@ -1407,7 +1415,7 @@ async def handle_message(update, context):
             [InlineKeyboardButton("🎁 Подарочный сертификат", callback_data="promo:certificate")],
             [InlineKeyboardButton("👯 Приведи подругу", callback_data="promo:friend")],
             [InlineKeyboardButton("📢 Другие акции", callback_data="promo:other")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await update.message.reply_text(
             hp("🎁 Акции и бонусы", "🎁 Акции и бонусы\n\nВыберите раздел:"),
@@ -1422,7 +1430,7 @@ async def handle_message(update, context):
             [InlineKeyboardButton("🌿 Депиляция", callback_data="price:depilation")],
             [InlineKeyboardButton("🔸 Эстетика тела", callback_data="price:body")],
             [InlineKeyboardButton("🔹 Эстетика лица", callback_data="price:cosmetology")],
-            [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await update.message.reply_text(
             hp("📋 Прайс-лист", "📋 Прайс-лист MintGlow\n\nВыберите раздел:"),
@@ -1446,7 +1454,7 @@ async def handle_message(update, context):
 
     keyboard = [
         [InlineKeyboardButton("💬 Написать администратору", url=URL_QUESTION)],
-        [InlineKeyboardButton("🏠 В начало", callback_data="main:menu")],
+        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await update.message.reply_text(text, reply_markup=kb(*keyboard))
 
