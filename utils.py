@@ -40,10 +40,14 @@ async def safe_edit(query, context, text, reply_markup=None):
         try:
             await query.edit_message_text(text, reply_markup=reply_markup)
             return
+
         except Exception as e:
             err = str(e)
+            if "message is not modified" in err.lower():
+                return
             print(f"⚠️ edit_message_text: {err}")
-            if "message is not modified" in err:
+            if "Too Many Requests" in err or "retry after" in err.lower():
+                return
                 return
             if "Too Many Requests" in err or "retry after" in err.lower():
                 return
