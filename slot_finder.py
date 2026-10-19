@@ -2433,17 +2433,38 @@ async def slot_cart_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     date_str = day.strftime("%d.%m.%Y")
 
+    # Сообщения показывают категорию, чтобы различать одинаковые названия
+    # (например, лазерное и восковое «Бикини классическое»).
+    def _service_label_for_request(item: dict) -> str:
+        category = BOOKING.get(item.get("parent_code") or "", {}).get("title", "")
+        category = category.strip()
+        if category:
+            # Убираем декоративный значок в начале названия категории.
+            category = category.lstrip("⚡💡🌿🔸🔹👩 ").strip()
+            return f"{item['name']} [{category}]"
+        return item["name"]
+
+    known_times = [int(item["time"]) for item in services
+                   if isinstance(item.get("time"), (int, float)) and item["time"] > 0]
+    all_times_known = bool(services) and len(known_times) == len(services)
+    total_time = sum(known_times)
+
     # Сообщение админу
     lines = [f"Запишите меня на услуги у мастера {mname} на {date_str} в {t}:"]
-    total_time = 0
-    for i, s in enumerate(services, 1):
-        line = f"{i}. {s['name']}"
-        if s.get("time"):
-            line += f" ({_format_duration(s['time'])})"
-            total_time += s["time"]
+    for i, item in enumerate(services, 1):
+        line = f"{i}. {_service_label_for_request(item)}"
+        if isinstance(item.get("time"), (int, float)) and item["time"] > 0:
+            line += f" ({_format_duration(item['time'])})"
         lines.append(line)
-    if total_time:
+    if all_times_known:
         lines.append(f"Общая длительность: {_format_duration(total_time)}.")
+    elif total_time:
+        lines.append(
+            f"Известная длительность: {_format_duration(total_time)}; "
+            "длительность остальных услуг не указана — уточнить у администратора."
+        )
+    else:
+        lines.append("Общая длительность не рассчитана — уточнить у администратора.")
     admin_url = chat_url("\n".join(lines))
 
     # Сообщение клиенту
@@ -2452,15 +2473,20 @@ async def slot_cart_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"📅 Дата: {date_str}\n"
             f"⏰ Время: {t}\n\n"
             f"🛍️ Услуги:\n")
-    total_time = 0
-    for i, s in enumerate(services, 1):
-        text += f"{i}. {s['name']}"
-        if s.get("time"):
-            text += f" — {_format_duration(s['time'])}"
-            total_time += s["time"]
+    for i, item in enumerate(services, 1):
+        text += f"{i}. {_service_label_for_request(item)}"
+        if isinstance(item.get("time"), (int, float)) and item["time"] > 0:
+            text += f" — {_format_duration(item['time'])}"
         text += "\n"
-    if total_time:
+    if all_times_known:
         text += f"\n⏱ Общая длительность: {_format_duration(total_time)}\n"
+    elif total_time:
+        text += (
+            f"\n⏱ Известная длительность: {_format_duration(total_time)}. "
+            "Время на остальные услуги уточнит администратор.\n"
+        )
+    else:
+        text += "\n⏱ Общая длительность уточняется администратором.\n"
 
     text += ("\n💰 Стоимость: уточните у администратора при подтверждении.\n\n"
              "⚠️ Это ещё не подтверждённая запись.\n\n"
