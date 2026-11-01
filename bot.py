@@ -31,6 +31,10 @@ from utils import kb, hp, safe_edit, MAX_MSG_LEN
 from slot_finder import (
     slot_callback, SLOT_FINDER_PREFIX,
     _cart_count, _cart_rows, _plural_services,
+    # deep-link:
+    SERVICE_BY_ID, VIRTUAL_SERVICES,
+    _masters_for_service, _sort_masters, _4h_search,
+    _get_filterable_masters, _format_ru_date, MAX_4H_OPTIONS,
 )
 from dikidi_client import service_id_from_url
 
@@ -142,6 +146,159 @@ async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("У вас нет прав.")
         return
     await update.message.reply_text(build_report())
+
+
+# ==============================================
+# DEEP-LINK (?start=...)
+# ==============================================
+
+async def _deeplink_slots(update: Update, context: ContextTypes.DEFAULT_TYPE, sid: str):
+    """Пользователь пришёл по ссылке t.me/bot?start=slots_<sid>.
+
+    Показываем мастеров, которые выполняют услугу sid.
+    """
+    message = update.effective_message
+    if not message:
+        return
+
+    service = SERVICE_BY_ID.get(sid)
+    if not service:
+        await message.reply_text(
+            "⚠️ Услуга не найдена.\n\nПопробуйте начать с главного меню.",
+            reply_markup=kb([InlineKeyboardButton("🏠 Главное меню",
+                                                   callback_data="main:menu")]),
+        )
+        return
+
+    stats_store.bump("funnel.masters_for_service")
+    stats_store.save()
+
+    context.user_data["slot_msrv_sid"] = sid
+    context.user_data["slot_msrv_back_cb"] = "main:booking"
+
+    filtered = await _masters_for_service(sid)
+    if not filtered:
+        await message.reply_text(
+            f"⚠️ К сожалению, ни один мастер сейчас не выполняет услугу «{service['name']}».",
+            reply_markup=kb([InlineKeyboardButton("🏠 Главное меню",
+                                                   callback_data="main:menu")]),
+        )
+        return
+
+    sorted_masters = dict(_sort_masters(filtered))
+    context.user_data["slot_msrv_masters"] = sorted_masters
+
+    rows = [[InlineKeyboardButton(n, callback_data=f"slot:msrv_go:{mid}")]
+            for mid, n in sorted_masters.items()]
+    rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
+
+    await message.reply_text(
+        hp(f"📅 Хочу записаться → {service['name']}",
+           f"✅ {service['name']} — {service['price']}\n\nВыберите мастера:"),
+        reply_markup=kb(*rows),
+    )
+
+
+async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE,
+                            virtual_code: str):
+    """Пользователь пришёл по ссылке t.me/bot?start=4hands_<virtual>."""
+    message = update.effective_message
+    if not message:
+        return
+
+    service = VIRTUAL_SERVICES.get(virtual_code)
+    if not service:
+        await message.reply_text(
+            "⚠️ Услуга не найдена.\n\nПопробуйте начать с главного меню.",
+            reply_markup=kb([InlineKeyboardButton("🏠 Главное меню",
+                                                   callback_data="main:menu")]),
+        )
+        return
+
+    stats_store.bump("funnel.4hands_used")
+    stats_store.save()
+
+    options, error, days = await _4h_search(service["base_service_id"])
+
+    # --- Нет вариантов или ошибка ---
+    if error == "not_enough_masters" or not options:
+        msg = (f"Здравствуйте! Хочу записаться на {service['name'].lower()}. "
+               f"Подскажите, как это можно организовать.")
+        admin_url = chat_url(msg)
+
+        if error == "not_enough_masters":
+            body = (
+                "⚠️ Сейчас недостаточно мастеров, которые выполняют эту услугу.\n\n"
+                "Напишите администратору — он подскажет, как организовать процедуру."
+            )
+        elif virtual_code == "4hands_3h":
+            body = (
+                "⚠️ На 3 часа не нашлось времени, когда два мастера свободны одновременно.\n\n"
+                "3 часа — длинный сеанс, два мастера редко свободны одновременно. "
+                "На 2 часа найти легче — их проще совместить."
+            )
+        else:
+            body = (
+                "⚠️ На ближайшие 37 дней нет подходящих вариантов.\n\n"
+                "Напишите администратору — он подскажет, как организовать процедуру."
+            )
+
+        rows = []
+        if virtual_code == "4hands_3h" and error != "not_enough_masters":
+            rows.append([InlineKeyboardButton("🤝 Показать варианты на 2 часа",
+                                              callback_data="slot:4h_start:4hands_2h")])
+        rows.append([InlineKeyboardButton("💬 Написать администратору", url=admin_url)])
+        rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
+
+        await message.reply_text(
+            hp(f"🤝 {service['name']}", body),
+            reply_markup=kb(*rows),
+        )
+        return
+
+    # --- Есть варианты — сохраняем state и рендерим список ---
+    context.user_data["4h_all_options"] = options
+    context.user_data["4h_virtual"] = virtual_code
+    context.user_data["4h_service_name"] = service["name"]
+    context.user_data["4h_searched_days"] = days
+    context.user_data["4h_filter_mid"] = None
+    context.user_data["4h_filter_reason"] = None
+    context.user_data["4h_context_name"] = None
+
+    service_name = service["name"]
+    n_dates = len({o["date"] for o in options})
+
+    lines = [f"🤝 {service_name}", ""]
+    lines.append(f"Найдено вариантов: {len(options)} (на {n_dates} датах)")
+    if len(options) < MAX_4H_OPTIONS:
+        lines.append(f"Поиск расширен на {days} дней.")
+    lines.append("")
+    for i, o in enumerate(options, 1):
+        lines.append(
+            f"{i}. {o['name_a']} + {o['name_b']} — {_format_ru_date(o['date'])} в {o['time']}"
+        )
+
+    rows = []
+    for i in range(0, len(options), 3):
+        row = [InlineKeyboardButton(str(j + 1), callback_data=f"slot:4h_pick:{j}")
+               for j in range(i, min(i + 3, len(options)))]
+        rows.append(row)
+
+    filterable = _get_filterable_masters(context)
+    if len(filterable) >= 2:
+        names = list(filterable.items())
+        for i in range(0, len(names), 2):
+            row = [InlineKeyboardButton(f"👩 {name}",
+                                         callback_data=f"slot:4h_filter:{mid}")
+                   for mid, name in names[i:i + 2]]
+            rows.append(row)
+
+    rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
+
+    await message.reply_text(
+        hp(f"🤝 {service_name}", "\n".join(lines)),
+        reply_markup=kb(*rows),
+    )
 
 
 # ==============================================
@@ -290,7 +447,6 @@ def main_menu_keyboard(user_id=None):
         [InlineKeyboardButton("ℹ️ О студии",                callback_data="main:about")],
         [InlineKeyboardButton("✍️ Задать вопрос",           callback_data="main:ask")],
     ]
-    # Только админу
     if ADMIN_ID and user_id == ADMIN_ID:
         rows.append([InlineKeyboardButton("📊 Статистика", callback_data="main:stats")])
     return kb(*rows)
@@ -309,6 +465,21 @@ async def start_command(update, context):
     stats_store.bump("starts")
     stats_store.bump("funnel.main_menu")
     stats_store.save()
+
+    # Deep-link: /start slots_<sid> или /start 4hands_<virtual>
+    if context.args:
+        arg = (context.args[0] or "").strip()
+        if arg.startswith("slots_"):
+            sid = arg[len("slots_"):].strip()
+            if sid.isdigit():
+                await _deeplink_slots(update, context, sid)
+                return
+        elif arg.startswith("4hands_"):
+            virtual_code = arg.strip()
+            await _deeplink_4hands(update, context, virtual_code)
+            return
+
+    # Обычный /start
     await update.message.reply_text(
         MAIN_TEXT,
         reply_markup=main_menu_keyboard(update.effective_user.id),
@@ -1494,7 +1665,7 @@ def run_bot():
     app.add_error_handler(error_handler)
 
     print("✅ Бот запущен!")
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 
 if __name__ == "__main__":
