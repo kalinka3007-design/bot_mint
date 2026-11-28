@@ -1,27 +1,27 @@
 # dikidi_client.py
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
 import time
+from collections import OrderedDict
 from datetime import date, datetime
 from typing import Any, Union
 from urllib.parse import urlencode
 
 import httpx
 
+log = logging.getLogger(__name__)
+
 BASE_URL = "https://beauty.dikidi.net"
 
-# ==============================================
-# КЭШ
-# ==============================================
-# masters      — 30 минут
-# cats:<mid>   — 30 минут
-# slots:<sids>:<mid>:<iso>  — 5 минут
 MASTERS_TTL = 1800
 CATS_TTL = 1800
 SLOTS_TTL = 300
+CACHE_MAX_SIZE = 500
 
-_CACHE: dict[str, tuple[Any, float]] = {}
+_CACHE: "OrderedDict[str, tuple[Any, float]]" = OrderedDict()
 
 ServiceIds = Union[str, list[str]]
 
@@ -34,11 +34,15 @@ def _cache_get(key: str, ttl: float):
     if time.monotonic() - ts > ttl:
         _CACHE.pop(key, None)
         return None
+    _CACHE.move_to_end(key)
     return value
 
 
 def _cache_put(key: str, value: Any) -> None:
     _CACHE[key] = (value, time.monotonic())
+    _CACHE.move_to_end(key)
+    while len(_CACHE) > CACHE_MAX_SIZE:
+        _CACHE.popitem(last=False)
 
 
 def clear_cache() -> None:
@@ -46,15 +50,10 @@ def clear_cache() -> None:
 
 
 def _normalize_sids(service_ids: ServiceIds) -> list[str]:
-    """Приводит одиночный ID или список к списку строк."""
     if isinstance(service_ids, str):
         return [service_ids]
     return [str(x) for x in service_ids]
 
-
-# ==============================================
-# КЛИЕНТ
-# ==============================================
 
 class DikidiError(RuntimeError):
     pass
@@ -66,18 +65,40 @@ class DikidiClient:
             raise ValueError("DIKIDI_COMPANY_ID must be numeric")
         self.company_id = company_id
         self.timeout = timeout
+        self._client: httpx.AsyncClient | None = None
 
-    async def _get_json(self, url: str) -> dict[str, Any]:
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as c:
-                r = await c.get(url, headers={"User-Agent": "MintGlow-Telegram/1.0"})
+    async def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=self.timeout,
+                follow_redirects=True,
+                headers={"User-Agent": "MintGlow-Telegram/1.0"},
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            )
+        return self._client
+
+    async def close(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+        self._client = None
+
+    async def _get_json(self, url: str, retries: int = 3) -> dict[str, Any]:
+        last_err: Exception | None = None
+        for attempt in range(retries):
+            try:
+                client = await self._get_client()
+                r = await client.get(url)
                 r.raise_for_status()
                 data = r.json()
-        except (httpx.HTTPError, ValueError) as e:
-            raise DikidiError(f"Ошибка запроса DiKidi: {e}") from e
-        if not isinstance(data, dict):
-            raise DikidiError("DiKidi вернул неожиданный формат данных")
-        return data
+                if not isinstance(data, dict):
+                    raise DikidiError("DiKidi вернул неожиданный формат данных")
+                return data
+            except (httpx.HTTPError, ValueError) as e:
+                last_err = e
+                if attempt < retries - 1:
+                    await asyncio.sleep(2 ** attempt)
+                    log.warning("DiKidi retry %d/%d: %s", attempt + 1, retries, e)
+        raise DikidiError(f"Ошибка запроса DiKidi: {last_err}") from last_err
 
     async def get_masters(self) -> dict[str, str]:
         cached = _cache_get("masters", MASTERS_TTL)
@@ -121,7 +142,7 @@ class DikidiClient:
                         services[sid] = {
                             "id": sid,
                             "name": str(s["name"]),
-                            "time": s.get("time"),          # длительность в минутах (может быть None)
+                            "time": s.get("time"),
                             "price": s.get("price") or s.get("cost"),
                         }
             if services:
@@ -198,7 +219,6 @@ class DikidiClient:
         target_date: date,
     ) -> list[datetime]:
         sids = _normalize_sids(service_ids)
-        # Ключ кэша: порядок sid не важен
         key = f"slots:{','.join(sorted(sids))}:{master_id}:{target_date.isoformat()}"
         cached = _cache_get(key, SLOTS_TTL)
         if cached is not None:
@@ -224,6 +244,15 @@ class DikidiClient:
         result = sorted(set(slots))
         _cache_put(key, result)
         return result
+
+    async def healthcheck(self) -> bool:
+        """Проверка доступности DiKidi API. Учитывает кэш masters (30 мин)."""
+        try:
+            await self.get_masters()
+            return True
+        except DikidiError as e:
+            log.warning("DiKidi healthcheck failed: %s", e)
+            return False
 
 
 def service_id_from_url(url: str) -> str | None:
