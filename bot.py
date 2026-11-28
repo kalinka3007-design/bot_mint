@@ -1660,7 +1660,12 @@ def run_bot():
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
-    app = Application.builder().token(TELEGRAM_TOKEN).build()
+    app = (
+        Application.builder()
+        .token(TELEGRAM_TOKEN)
+        .post_stop(_on_shutdown)
+        .build()
+    )
 
     if app.job_queue is not None:
         try:
@@ -1690,7 +1695,6 @@ def run_bot():
                   exc_info=context.error)
 
     app.add_error_handler(error_handler)
-    app.post_stop(_on_shutdown)
 
     log.info("Бот запущен!")
     app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
