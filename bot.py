@@ -1,10 +1,12 @@
 # bot.py
 import os
 import re
-import time
 import datetime
-import json
 import logging
+
+from dotenv import load_dotenv
+load_dotenv()
+
 from telegram import Update, InlineKeyboardButton
 from telegram.ext import (
     Application, MessageHandler, CommandHandler,
@@ -26,25 +28,22 @@ from content import (
     chat_url,
 )
 
-# --- общие хелперы ---
 from utils import kb, hp, safe_edit, MAX_MSG_LEN
 from slot_finder import (
     slot_callback, SLOT_FINDER_PREFIX,
     _cart_count, _cart_rows, _plural_services,
-    # deep-link:
     SERVICE_BY_ID, VIRTUAL_SERVICES,
     _masters_for_service, _sort_masters, _4h_search,
     _get_filterable_masters, _format_ru_date, MAX_4H_OPTIONS,
+    dikidi,
 )
 from dikidi_client import service_id_from_url
 
-# --- статистика ---
 import stats_store
 from stats_store import stats, MSK
 
-# ==============================================
-# ПЕРЕМЕННЫЕ ОКРУЖЕНИЯ
-# ==============================================
+log = logging.getLogger(__name__)
+
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID")
 
@@ -58,13 +57,26 @@ MAX_CALLBACK_LEN = 60
 
 REPORT_TIME = datetime.time(hour=10, minute=0, tzinfo=MSK)
 
+# Ключи user_data, сбрасываемые при /start (висящее состояние)
+_EPHEMERAL_KEYS = (
+    "carts", "cart_updated_at",
+    "4h_all_options", "4h_virtual", "4h_service_name",
+    "4h_filter_mid", "4h_filter_reason", "4h_context_name",
+    "4h_selected", "4h_searched_days",
+    "slot_master_id", "slot_master_name", "slot_tree", "slot_path",
+    "slot_service_id", "slot_service_name", "slot_service_url",
+    "slot_service_booking_cb", "slot_service_parent_code",
+    "slot_back_to_services", "slot_day", "slot_selected_time",
+    "slot_msrv_sid", "slot_msrv_back_cb", "slot_msrv_masters",
+)
+
 
 # ==============================================
 # ОТЧЁТ
 # ==============================================
 
 def fmt_top_categories():
-    if not stats["categories"]:
+    if not stats.get("categories"):
         return "— нет данных —"
     title_map = {
         "epilation":   "⚡ Электроэпиляция",
@@ -126,22 +138,21 @@ def build_report():
 
 async def send_daily_report(context: ContextTypes.DEFAULT_TYPE):
     if not ADMIN_ID:
-        print("⚠️ ADMIN_CHAT_ID не задан — отчёт не отправлен")
+        log.warning("ADMIN_CHAT_ID не задан — отчёт не отправлен")
         return
     if stats["starts"] == 0 and stats["clicks"] == 0:
-        print("⚠️ Отчёт пустой — не отправляем")
+        log.info("Отчёт пустой — не отправляем")
         stats_store.reset()
         return
     try:
         await context.bot.send_message(chat_id=ADMIN_ID, text=build_report())
-        print("✅ Отчёт отправлен")
+        log.info("Ежедневный отчёт отправлен")
         stats_store.reset()
-    except Exception as e:
-        print(f"❌ Ошибка отправки отчёта: {e}")
+    except Exception:
+        log.exception("Ошибка отправки отчёта")
 
 
 async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Ручной отчёт по команде /stats — только для админа."""
     if not ADMIN_ID or update.effective_user.id != ADMIN_ID:
         await update.message.reply_text("У вас нет прав.")
         return
@@ -149,14 +160,30 @@ async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ==============================================
+# HEALTHCHECK DiKidi (раз в час)
+# ==============================================
+
+_last_healthcheck_ok: bool = True
+
+
+async def _healthcheck_job(context: ContextTypes.DEFAULT_TYPE):
+    global _last_healthcheck_ok
+    ok = await dikidi.healthcheck()
+    if ok != _last_healthcheck_ok:
+        _last_healthcheck_ok = ok
+        if ADMIN_ID:
+            msg = "✅ DiKidi API снова доступен" if ok else "⚠️ DiKidi API не отвечает"
+            try:
+                await context.bot.send_message(chat_id=ADMIN_ID, text=msg)
+            except Exception:
+                log.exception("Не удалось отправить healthcheck-уведомление")
+
+
+# ==============================================
 # DEEP-LINK (?start=...)
 # ==============================================
 
 async def _deeplink_slots(update: Update, context: ContextTypes.DEFAULT_TYPE, sid: str):
-    """Пользователь пришёл по ссылке t.me/bot?start=slots_<sid>.
-
-    Показываем мастеров, которые выполняют услугу sid.
-    """
     message = update.effective_message
     if not message:
         return
@@ -201,7 +228,6 @@ async def _deeplink_slots(update: Update, context: ContextTypes.DEFAULT_TYPE, si
 
 async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE,
                             virtual_code: str):
-    """Пользователь пришёл по ссылке t.me/bot?start=4hands_<virtual>."""
     message = update.effective_message
     if not message:
         return
@@ -220,7 +246,6 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
     options, error, days = await _4h_search(service["base_service_id"])
 
-    # --- Нет вариантов или ошибка ---
     if error == "not_enough_masters" or not options:
         msg = (f"Здравствуйте! Хочу записаться на {service['name'].lower()}. "
                f"Подскажите, как это можно организовать.")
@@ -256,7 +281,6 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE,
         )
         return
 
-    # --- Есть варианты — сохраняем state и рендерим список ---
     context.user_data["4h_all_options"] = options
     context.user_data["4h_virtual"] = virtual_code
     context.user_data["4h_service_name"] = service["name"]
@@ -358,7 +382,6 @@ def _back_title_for(code):
 # ==============================================
 
 async def notify_admin(update, context, tag="", extra=""):
-    """Уведомление из свободного текста (handle_message). Считаем как 'other'."""
     if not ADMIN_ID:
         return False
     user = update.effective_user
@@ -380,8 +403,8 @@ async def notify_admin(update, context, tag="", extra=""):
         stats_store.bump("admin_requests_other")
         stats_store.save()
         return True
-    except Exception as e:
-        print(f"❌ Ошибка отправки: {e}")
+    except Exception:
+        log.exception("Ошибка отправки уведомления админу")
         return False
 
 
@@ -409,8 +432,8 @@ async def notify_admin_button(update, context, tag, extra="", kind="other"):
         else:
             stats_store.bump("admin_requests_other")
         stats_store.save()
-    except Exception as e:
-        print(f"❌ Ошибка: {e}")
+    except Exception:
+        log.exception("Ошибка отправки уведомления админу")
 
 
 async def reply_to_user(update, context):
@@ -462,11 +485,13 @@ MAIN_TEXT = (
 
 
 async def start_command(update, context):
+    for k in _EPHEMERAL_KEYS:
+        context.user_data.pop(k, None)
+
     stats_store.bump("starts")
     stats_store.bump("funnel.main_menu")
     stats_store.save()
 
-    # Deep-link: /start slots_<sid> или /start 4hands_<virtual>
     if context.args:
         arg = (context.args[0] or "").strip()
         if arg.startswith("slots_"):
@@ -475,11 +500,9 @@ async def start_command(update, context):
                 await _deeplink_slots(update, context, sid)
                 return
         elif arg.startswith("4hands_"):
-            virtual_code = arg.strip()
-            await _deeplink_4hands(update, context, virtual_code)
+            await _deeplink_4hands(update, context, arg.strip())
             return
 
-    # Обычный /start
     await update.message.reply_text(
         MAIN_TEXT,
         reply_markup=main_menu_keyboard(update.effective_user.id),
@@ -504,7 +527,7 @@ async def show_main_menu(update, context):
 async def universal_callback(update, context):
     query = update.callback_query
     data = query.data
-    print(f"🔘 {data}")
+    log.info("callback: %s", data)
 
     stats_store.bump("clicks")
     stats_store.save()
@@ -512,7 +535,7 @@ async def universal_callback(update, context):
     try:
         await query.answer()
     except Exception as e:
-        print(f"⚠️ answer: {e}")
+        log.warning("answer failed: %s", e)
 
     try:
         if data == "main:menu":
@@ -529,11 +552,7 @@ async def universal_callback(update, context):
             await show_main_menu(update, context)
             return
         if data == "main:menu_confirm":
-            context.user_data.pop("carts", None)
-            context.user_data.pop("cart_updated_at", None)
-            for k in ("4h_all_options", "4h_virtual", "4h_service_name",
-                      "4h_filter_mid", "4h_filter_reason", "4h_context_name",
-                      "4h_selected", "4h_searched_days"):
+            for k in _EPHEMERAL_KEYS:
                 context.user_data.pop(k, None)
             await show_main_menu(update, context)
             return
@@ -619,11 +638,11 @@ async def universal_callback(update, context):
             await about_callback(update, context)
             return
 
-        print(f"⚠️ Неизвестный callback: {data}")
+        log.warning("Неизвестный callback: %s", data)
 
     except Exception as e:
         err_text = str(e)
-        print(f"❌ Ошибка в callback {data}: {err_text}")
+        log.exception("Ошибка в callback %s", data)
         if "message is not modified" in err_text:
             return
         if "Too Many Requests" in err_text or "retry after" in err_text.lower():
@@ -643,7 +662,6 @@ async def universal_callback(update, context):
 # ==============================================
 
 async def show_booking(update, context):
-    """Развилка: старая ветка (услуга первой) или новая (мастер первым)."""
     query = update.callback_query
     rows = [
         [InlineKeyboardButton(
@@ -669,7 +687,6 @@ async def booking_callback(update, context):
     query = update.callback_query
     data = query.data
 
-    # --- Развилка: список категорий ---
     if data == "book:start_services":
         stats_store.bump("funnel.services_branch")
         stats_store.save()
@@ -686,7 +703,6 @@ async def booking_callback(update, context):
         )
         return
 
-    # --- Категория ---
     if data.startswith("book:"):
         code = data.split(":", 1)[1]
         cat = BOOKING.get(code)
@@ -730,7 +746,6 @@ async def booking_callback(update, context):
         )
         return
 
-    # --- Подкатегория ---
     if data.startswith("sub:"):
         parts = data.split(":")
         parent_code, sub_code = parts[1], parts[2]
@@ -772,7 +787,6 @@ async def booking_callback(update, context):
         )
         return
 
-    # --- Под-подкатегория ---
     if data.startswith("sub2:"):
         parts = data.split(":")
         if len(parts) < 4:
@@ -808,7 +822,6 @@ async def booking_callback(update, context):
         )
         return
 
-    # --- Услуга выбрана ---
     if data.startswith("srv:") and data.count(":") == 2:
         parts = data.split(":")
         code, idx = parts[1], int(parts[2])
@@ -874,7 +887,6 @@ async def booking_callback(update, context):
 
 async def show_service_result(query, context, service, service_callback,
                               back_callback, back_title, parent_code, breadcrumb):
-    """Карточка услуги. Запись — через администратора."""
     sid = service_id_from_url(service.get("url", ""))
 
     prep_cb = None
@@ -1634,20 +1646,37 @@ async def handle_message(update, context):
 # ЗАПУСК
 # ==============================================
 
+async def _on_shutdown(application):
+    try:
+        await dikidi.close()
+        log.info("DiKidi client closed")
+    except Exception:
+        log.exception("Ошибка при закрытии DiKidi client")
+
+
 def run_bot():
-    print("⏳ Ожидание 5 секунд перед запуском...")
-    time.sleep(5)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
 
     app = Application.builder().token(TELEGRAM_TOKEN).build()
 
     if app.job_queue is not None:
         try:
             app.job_queue.run_daily(send_daily_report, time=REPORT_TIME)
-            print("📅 Отчёт будет отправляться ежедневно в 10:00 МСК")
-        except Exception as e:
-            print(f"⚠️ Не удалось запустить планировщик: {e}")
+            log.info("Отчёт будет отправляться ежедневно в 10:00 МСК")
+        except Exception:
+            log.exception("Не удалось запустить планировщик отчёта")
+
+        try:
+            app.job_queue.run_repeating(_healthcheck_job, interval=3600, first=120)
+            log.info("Healthcheck DiKidi включён (раз в час)")
+        except Exception:
+            log.exception("Не удалось запустить healthcheck-job")
     else:
-        print("⚠️ job_queue недоступен — проверьте requirements.txt (нужен python-telegram-bot[job-queue])")
+        log.warning("job_queue недоступен — проверьте requirements.txt "
+                    "(нужен python-telegram-bot[job-queue])")
 
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("reply", reply_to_user))
@@ -1657,14 +1686,13 @@ def run_bot():
     app.add_handler(CallbackQueryHandler(universal_callback))
 
     async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-        logging.getLogger("telegram.bot").error(
-            "Необработанная ошибка при обработке обновления",
-            exc_info=context.error,
-        )
+        log.error("Необработанная ошибка при обработке обновления",
+                  exc_info=context.error)
 
     app.add_error_handler(error_handler)
+    app.post_stop(_on_shutdown)
 
-    print("✅ Бот запущен!")
+    log.info("Бот запущен!")
     app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 
