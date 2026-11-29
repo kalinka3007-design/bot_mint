@@ -1,0 +1,21 @@
+# Секреты и настройки
+.env
+.env.*
+!.env.example
+
+# Сессии DiKidi и cookies
+.private/
+session_cookies.json
+*.session.json
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Резервные копии и временные файлы
+.backup/
+.neon
+node_modules/

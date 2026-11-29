@@ -5,6 +5,7 @@ import datetime
 import logging
 
 from dotenv import load_dotenv
+load_dotenv(".env.local")
 load_dotenv()
 
 from telegram import Update, InlineKeyboardButton
@@ -31,11 +32,11 @@ from content import (
 from utils import kb, hp, safe_edit, MAX_MSG_LEN
 from slot_finder import (
     slot_callback, SLOT_FINDER_PREFIX,
-    _cart_count, _cart_rows, _plural_services,
     SERVICE_BY_ID, VIRTUAL_SERVICES,
     _masters_for_service, _sort_masters, _4h_search,
     _get_filterable_masters, _format_ru_date, MAX_4H_OPTIONS,
     dikidi,
+    close_direct_booking_client,
 )
 from dikidi_client import service_id_from_url
 
@@ -59,7 +60,6 @@ REPORT_TIME = datetime.time(hour=10, minute=0, tzinfo=MSK)
 
 # Ключи user_data, сбрасываемые при /start (висящее состояние)
 _EPHEMERAL_KEYS = (
-    "carts", "cart_updated_at",
     "4h_all_options", "4h_virtual", "4h_service_name",
     "4h_filter_mid", "4h_filter_reason", "4h_context_name",
     "4h_selected", "4h_searched_days",
@@ -68,6 +68,9 @@ _EPHEMERAL_KEYS = (
     "slot_service_booking_cb", "slot_service_parent_code",
     "slot_back_to_services", "slot_day", "slot_selected_time",
     "slot_msrv_sid", "slot_msrv_back_cb", "slot_msrv_masters",
+    "awaiting", "pending_bookings", "client_name", "client_phone",
+    "pending_booking_kind",
+    "pending_booking_attempt_id",
 )
 
 
@@ -509,6 +512,17 @@ async def start_command(update, context):
     )
 
 
+async def cancel_command(update, context):
+    """Отменяет незавершённое оформление записи."""
+    for key in _EPHEMERAL_KEYS:
+        context.user_data.pop(key, None)
+
+    await update.message.reply_text(
+        "Оформление записи отменено.",
+        reply_markup=main_menu_keyboard(update.effective_user.id),
+    )
+
+
 async def show_main_menu(update, context):
     stats_store.bump("funnel.main_menu")
     stats_store.save()
@@ -539,16 +553,14 @@ async def universal_callback(update, context):
 
     try:
         if data == "main:menu":
-            if _cart_count(context) > 0:
-                n = _cart_count(context)
-                text = (f"🛍️ У вас непустая корзина ({n} {_plural_services(n)}).\n\n"
-                        "При переходе в главное меню корзина очистится.")
-                await safe_edit(query, context, text,
-                                kb([InlineKeyboardButton("✅ Да, в главное меню",
-                                                          callback_data="main:menu_confirm")],
-                                   [InlineKeyboardButton("◀️ Нет, остаться",
-                                                          callback_data="slot:cart_view")]))
-                return
+            for key in _EPHEMERAL_KEYS:
+                context.user_data.pop(key, None)
+            await show_main_menu(update, context)
+            return
+
+        if data == "booking:cancel":
+            for key in _EPHEMERAL_KEYS:
+                context.user_data.pop(key, None)
             await show_main_menu(update, context)
             return
         if data == "main:menu_confirm":
@@ -673,7 +685,6 @@ async def show_booking(update, context):
             callback_data="slot:start",
         )],
     ]
-    rows.extend(_cart_rows(context))
     rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
     await safe_edit(
         query, context,
@@ -693,7 +704,6 @@ async def booking_callback(update, context):
         rows = []
         for code, cat in BOOKING.items():
             rows.append([InlineKeyboardButton(cat["title"], callback_data=f"book:{code}")])
-        rows.extend(_cart_rows(context))
         rows.append([InlineKeyboardButton("◀️ Назад", callback_data="main:booking")])
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await safe_edit(
@@ -733,7 +743,6 @@ async def booking_callback(update, context):
         if code in PREP_SECTIONS:
             rows.append([InlineKeyboardButton("📚 Как подготовиться",
                                                 callback_data=f"prep:{code}")])
-        rows.extend(_cart_rows(context))
         rows.append([InlineKeyboardButton("◀️ К категориям", callback_data="book:start_services")])
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
@@ -770,7 +779,6 @@ async def booking_callback(update, context):
         if parent_code in PREP_SECTIONS:
             rows.append([InlineKeyboardButton("📚 Как подготовиться",
                                                 callback_data=f"prep:{parent_code}")])
-        rows.extend(_cart_rows(context))
         rows.append([InlineKeyboardButton(f"◀️ К {parent['title']}",
                                             callback_data=f"book:{parent_code}")])
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
@@ -805,7 +813,6 @@ async def booking_callback(update, context):
         if parent_code in PREP_SECTIONS:
             rows.append([InlineKeyboardButton("📚 Как подготовиться",
                                                 callback_data=f"prep:{parent_code}")])
-        rows.extend(_cart_rows(context))
         rows.append([InlineKeyboardButton(f"◀️ К {sub['title']}",
                                             callback_data=f"sub:{parent_code}:{sub_code}")])
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
@@ -931,7 +938,6 @@ async def show_service_result(query, context, service, service_callback,
         keyboard.append([InlineKeyboardButton("📚 Как подготовиться",
                                                 callback_data=prep_cb)])
 
-    keyboard.extend(_cart_rows(context))
     keyboard.append([InlineKeyboardButton(f"◀️ К {back_title}",
                                             callback_data=back_callback)])
     keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
@@ -1546,6 +1552,57 @@ async def handle_message(update, context):
     if not user_text.strip():
         return
 
+    # --- Сбор контактов для прямой записи ---
+    awaiting = context.user_data.get("awaiting")
+    if awaiting == "client_name":
+        name = " ".join(user_text.split())
+        valid_name = (
+            len(name) <= 80
+            and len(name) >= 3
+            and len(name.split()) >= 2
+            and re.fullmatch(
+                r"[^\W\d_]+(?:[ '-][^\W\d_]+)*",
+                name,
+                flags=re.UNICODE,
+            ) is not None
+        )
+        if not valid_name:
+            await update.message.reply_text(
+                "Пожалуйста, укажите имя и фамилию буквами. "
+                "Например: Анна Иванова."
+            )
+            return
+
+        context.user_data["client_name"] = name
+        context.user_data["awaiting"] = "client_phone"
+        await update.message.reply_text(
+            "📞 Укажите номер телефона для связи:\n"
+            "Например: +7 999 123-45-67"
+        )
+        return
+
+    if awaiting == "client_phone":
+        digits = re.sub(r"\D", "", user_text)
+
+        if len(digits) == 10:
+            phone = "+7" + digits
+        elif len(digits) == 11 and digits.startswith("8"):
+            phone = "+7" + digits[1:]
+        elif len(digits) == 11 and digits.startswith("7"):
+            phone = "+" + digits
+        else:
+            await update.message.reply_text(
+                "Не удалось распознать номер. Укажите российский номер "
+                "из 10 или 11 цифр. Например: +7 999 123-45-67."
+            )
+            return
+
+        context.user_data["client_phone"] = phone
+        context.user_data["awaiting"] = None
+        from slot_finder import _process_pending_bookings
+        await _process_pending_bookings(update, context, admin_id=ADMIN_ID)
+        return
+
     text_lower = user_text.lower()
 
     if any(k in text_lower for k in ["записаться", "запись", "запишите"]):
@@ -1555,7 +1612,6 @@ async def handle_message(update, context):
             [InlineKeyboardButton("📋 Выбрать услугу",  callback_data="book:start_services")],
             [InlineKeyboardButton("👩 Выбрать мастера", callback_data="slot:start")],
         ]
-        rows.extend(_cart_rows(context))
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await update.message.reply_text(
             hp("📅 Хочу записаться", "📅 Хочу записаться\n\nКак вам удобнее выбрать?"),
@@ -1649,9 +1705,15 @@ async def handle_message(update, context):
 async def _on_shutdown(application):
     try:
         await dikidi.close()
-        log.info("DiKidi client closed")
+        log.info("DiKidi catalog client closed")
     except Exception:
-        log.exception("Ошибка при закрытии DiKidi client")
+        log.exception("Ошибка при закрытии DiKidi catalog client")
+
+    try:
+        close_direct_booking_client()
+        log.info("DiKidi direct-booking client closed")
+    except Exception:
+        log.exception("Ошибка при закрытии DiKidi direct-booking client")
 
 
 def run_bot():
@@ -1684,6 +1746,7 @@ def run_bot():
                     "(нужен python-telegram-bot[job-queue])")
 
     app.add_handler(CommandHandler("start", start_command))
+    app.add_handler(CommandHandler("cancel", cancel_command))
     app.add_handler(CommandHandler("reply", reply_to_user))
     app.add_handler(CommandHandler("stats", stats_command))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))

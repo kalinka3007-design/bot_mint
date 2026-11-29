@@ -54,6 +54,8 @@ def test_get_json_converts_http_error(monkeypatch):
             )
 
     class FakeAsyncClient:
+        is_closed = False
+
         def __init__(self, **kwargs):
             pass
 
@@ -83,6 +85,8 @@ def test_get_json_rejects_invalid_json(monkeypatch):
             raise ValueError("invalid JSON")
 
     class FakeAsyncClient:
+        is_closed = False
+
         def __init__(self, **kwargs):
             pass
 

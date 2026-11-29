@@ -245,6 +245,54 @@ class DikidiClient:
         _cache_put(key, result)
         return result
 
+    async def create_booking(
+        self,
+        master_id: str,
+        service_ids: list[str],
+        date_str: str,        # "2026-11-29"
+        time_str: str,        # "14:30"
+        client_name: str,
+        client_phone: str,
+    ) -> dict[str, Any]:
+        """
+        Создаёт запись в DiKidi.
+
+        ⚠️ Эндпоинт и формат payload нужно проверить через DevTools браузера.
+        См. инструкцию после запуска скрипта.
+        """
+        sids = [str(s) for s in service_ids]
+        params: list[tuple[str, str]] = [
+            ("company_id", self.company_id),
+            ("master_id", master_id),
+            ("date", date_str),
+            ("time", time_str),
+            ("client_name", client_name),
+            ("client_phone", client_phone),
+        ]
+        for sid in sids:
+            params.append(("services_id[]", sid))
+
+        url = f"{BASE_URL}/ru/ajax/newrecord/to_record/?{urlencode(params)}"
+
+        try:
+            client = await self._get_client()
+            r = await client.post(url, headers={
+                "X-Requested-With": "XMLHttpRequest",
+                "Referer": f"{BASE_URL}/ru/record/{self.company_id}",
+            })
+            r.raise_for_status()
+            data = r.json()
+        except (httpx.HTTPError, ValueError) as e:
+            raise DikidiError(f"Ошибка создания записи: {e}") from e
+
+        if not isinstance(data, dict):
+            raise DikidiError("DiKidi вернул неожиданный ответ при создании записи")
+
+        if data.get("error") or data.get("status") == "error":
+            raise DikidiError(f"DiKidi отклонил запись: {data}")
+
+        return data
+
     async def healthcheck(self) -> bool:
         """Проверка доступности DiKidi API. Учитывает кэш masters (30 мин)."""
         try:
