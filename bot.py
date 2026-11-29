@@ -1278,8 +1278,6 @@ async def promo_callback(update, context):
         ]
     elif code == "new":
         keyboard = [
-            [InlineKeyboardButton("📅 Записаться на электроэпиляцию",
-                                  callback_data="book:epilation")],
             [InlineKeyboardButton("💬 Узнать подробнее", url=URL_NEW_MASTER)],
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
             [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
