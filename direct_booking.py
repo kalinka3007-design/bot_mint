@@ -25,6 +25,8 @@ from dikidi.core.transport import DikidiTransport
 from dikidi.appointments.parser import parse_reservation_response
 from dikidi.appointments.service import AppointmentService
 
+logger = logging.getLogger(__name__)
+
 
 # SDK содержит журналы с телефоном, CSRF и фрагментами ответов.
 for logger_name in (
@@ -201,6 +203,14 @@ class SafeDikidiTransport(DikidiTransport):
 
         # Один запрос — без автоматического повтора даже при 401/403.
         response = self.session.request(method, url, **kwargs)
+
+        if "newrecord_record_save" in url:
+            logger.info(
+                "[DIKIDI_SAVE] HTTP status=%s content_type=%s response_bytes=%s",
+                response.status_code,
+                response.headers.get("content-type", ""),
+                len(response.content),
+            )
 
         guard_http_response(
             response,
@@ -396,11 +406,24 @@ def _verify_saved_record(
                 continue
 
             actual_phone = _normalize_booking_phone(record.client_phone)
-            if actual_phone and actual_phone != expected_phone:
+            actual_name = (record.client_name or "").strip().casefold()
+
+            phone_matches = actual_phone == expected_phone
+            name_matches = actual_name == client_name.strip().casefold()
+
+            logger.info(
+                "[DIKIDI_VERIFY] record_found name_present=%s phone_present=%s "
+                "name_matches=%s phone_matches=%s",
+                bool(actual_name),
+                bool(actual_phone),
+                name_matches,
+                phone_matches,
+            )
+
+            if actual_phone and not phone_matches:
                 continue
 
-            actual_name = (record.client_name or "").strip().casefold()
-            if actual_name and actual_name != client_name.strip().casefold():
+            if actual_name and not name_matches:
                 continue
 
             return True
@@ -464,14 +487,33 @@ def book_one(
         save_error = None
 
         try:
-            client.appointments.save_appointment(
+            save_response = client.appointments.save_appointment(
                 record_id=record_id,
                 unique_key=unique_key,
                 client_name=client_name,
                 client_phone=client_phone,
                 comment=comment,
             )
-        except Exception:
+
+            if isinstance(save_response, dict):
+                logger.info(
+                    "[DIKIDI_SAVE] response_keys=%s error_flag=%s message_present=%s",
+                    sorted(str(key) for key in save_response.keys()),
+                    save_response.get("error"),
+                    bool(save_response.get("message")),
+                )
+            else:
+                logger.info(
+                    "[DIKIDI_SAVE] unexpected_response_type=%s",
+                    type(save_response).__name__,
+                )
+
+        except Exception as exc:
+            # Не выводим текст исключения: в нём могут быть данные запроса.
+            logger.warning(
+                "[DIKIDI_SAVE] request_failed exception_type=%s",
+                type(exc).__name__,
+            )
             # Ответ сохранения мог потеряться после фактического создания.
             # Сначала проверяем журнал, не повторяя POST.
             save_error = "Ответ DiKidi при сохранении не подтверждён."
