@@ -465,11 +465,11 @@ async def reply_to_user(update, context):
 
 def main_menu_keyboard(user_id=None):
     rows = [
-        [InlineKeyboardButton("📅 Хочу записаться",         callback_data="main:booking")],
+        [InlineKeyboardButton("📅 Записаться",         callback_data="main:booking")],
         [InlineKeyboardButton("📚 Подготовка к эпиляции",   callback_data="main:prep")],
         [InlineKeyboardButton("💆 Уход после эпиляции",     callback_data="main:after")],
         [InlineKeyboardButton("📋 Прайс-лист",              callback_data="main:price")],
-        [InlineKeyboardButton("🎁 Акции и бонусы",          callback_data="main:promo")],
+        [InlineKeyboardButton("🎁 Бонусы и специальные предложения",          callback_data="main:promo")],
         [InlineKeyboardButton("ℹ️ О студии",                callback_data="main:about")],
         [InlineKeyboardButton("✍️ Задать вопрос",           callback_data="main:ask")],
     ]
@@ -480,10 +480,10 @@ def main_menu_keyboard(user_id=None):
 
 MAIN_TEXT = (
     "👋 Добро пожаловать в MintGlow!\n\n"
-    "Поможем выбрать процедуру, найти мастера "
-    "и подобрать удобное время.\n\n"
-    "Выберите, с чего хотите начать.\n\n"
-    "💡 Не нашли нужное? Нажмите «✍️ Задать вопрос»."
+    "Здесь вы можете выбрать процедуру и мастера, "
+    "посмотреть стоимость и записаться на удобное время.\n\n"
+    "Выберите нужный раздел ниже. Если нужна помощь — "
+    "нажмите «✍️ Задать вопрос»."
 )
 
 
