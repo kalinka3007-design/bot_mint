@@ -48,9 +48,6 @@ async def safe_edit(query, context, text, reply_markup=None):
             print(f"⚠️ edit_message_text: {err}")
             if "Too Many Requests" in err or "retry after" in err.lower():
                 return
-                return
-            if "Too Many Requests" in err or "retry after" in err.lower():
-                return
             if ADMIN_ID:
                 try:
                     await context.bot.send_message(
