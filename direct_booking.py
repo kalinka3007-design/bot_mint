@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-
+from dikidi.appointments.service import AppointmentService
 from dikidi.auth.flow import AuthFlow
 from dikidi.core.config import (
     DEFAULT_USER_AGENT,
@@ -22,8 +22,6 @@ from dikidi.core.exceptions import DikidiAuthError
 from dikidi.core.guards import guard_http_response
 from dikidi.core.token_storage import TokenStorage
 from dikidi.core.transport import DikidiTransport
-from dikidi.appointments.parser import parse_reservation_response
-from dikidi.appointments.service import AppointmentService
 
 logger = logging.getLogger(__name__)
 
@@ -148,10 +146,7 @@ class SafeDikidiTransport(DikidiTransport):
                 "User-Agent": DEFAULT_USER_AGENT,
                 "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8",
                 "Origin": NET_URL,
-                "Referer": (
-                    f"{NET_URL}/ru/owner/journal/"
-                    f"?company={config.company_id}"
-                ),
+                "Referer": (f"{NET_URL}/ru/owner/journal/" f"?company={config.company_id}"),
             },
         )
 
@@ -168,17 +163,13 @@ class SafeDikidiTransport(DikidiTransport):
             self.storage.save(self.session.cookies, self.user_id)
 
         except Exception:
-            raise DikidiAuthError(
-                "Не удалось выполнить авторизацию в DiKidi."
-            ) from None
+            raise DikidiAuthError("Не удалось выполнить авторизацию в DiKidi.") from None
 
     def is_session_alive(self) -> bool:
         try:
             response = self.session.get(
                 f"{QUERY_URL}/timeline/count/",
-                headers={
-                    "Accept": "application/json, text/javascript, */*; q=0.01"
-                },
+                headers={"Accept": "application/json, text/javascript, */*; q=0.01"},
             )
             return response.status_code == 200
         except Exception:
@@ -186,8 +177,7 @@ class SafeDikidiTransport(DikidiTransport):
 
     def ensure_auth(self) -> None:
         has_session_cookie = any(
-            cookie.name in ("session", "uac")
-            for cookie in self.session.cookies.jar
+            cookie.name in ("session", "uac") for cookie in self.session.cookies.jar
         )
 
         if not has_session_cookie or not self.is_session_alive():
@@ -248,14 +238,9 @@ class SafeAppointmentService(AppointmentService):
             ("unique_key", key),
         ]
 
-        params.extend(
-            ("services_id[]", str(service_id))
-            for service_id in service_ids
-        )
+        params.extend(("services_id[]", str(service_id)) for service_id in service_ids)
 
-        headers = self.transport.get_ajax_headers(
-            f"/ru/owner/clients/?company={self.company_id}"
-        )
+        headers = self.transport.get_ajax_headers(f"/ru/owner/clients/?company={self.company_id}")
 
         response = self.transport.request(
             "GET",
@@ -273,10 +258,7 @@ class SafeAppointmentService(AppointmentService):
         raw_id = payload.get("record_id") or payload.get("id")
 
         if raw_id is None and isinstance(payload.get("data"), dict):
-            raw_id = (
-                payload["data"].get("record_id")
-                or payload["data"].get("id")
-            )
+            raw_id = payload["data"].get("record_id") or payload["data"].get("id")
 
         if raw_id is None or not str(raw_id).strip() or str(raw_id).lower() == "none":
             raise RuntimeError("DiKidi не вернул действительный record_id.")
@@ -298,15 +280,11 @@ class DirectBookingClient:
         password = os.getenv("DIKIDI_PASSWORD", "").strip()
 
         company_id = (
-            os.getenv("DIKIDI_COMPANY")
-            or os.getenv("DIKIDI_COMPANY_ID")
-            or "1330084"
+            os.getenv("DIKIDI_COMPANY") or os.getenv("DIKIDI_COMPANY_ID") or "1330084"
         ).strip()
 
         if not phone or not password:
-            raise RuntimeError(
-                "Не заданы DIKIDI_PHONE и DIKIDI_PASSWORD."
-            )
+            raise RuntimeError("Не заданы DIKIDI_PHONE и DIKIDI_PASSWORD.")
 
         if not company_id.isdigit():
             raise RuntimeError("Некорректный DIKIDI_COMPANY.")
@@ -342,10 +320,9 @@ def create_direct_booking_client() -> DirectBookingClient:
     return DirectBookingClient()
 
 
-
-from dataclasses import dataclass
 import re
 import time
+from dataclasses import dataclass
 from datetime import datetime
 
 

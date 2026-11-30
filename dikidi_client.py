@@ -7,7 +7,7 @@ import re
 import time
 from collections import OrderedDict
 from datetime import date, datetime
-from typing import Any, Union
+from typing import Any
 from urllib.parse import urlencode
 
 import httpx
@@ -21,9 +21,9 @@ CATS_TTL = 1800
 SLOTS_TTL = 300
 CACHE_MAX_SIZE = 500
 
-_CACHE: "OrderedDict[str, tuple[Any, float]]" = OrderedDict()
+_CACHE: OrderedDict[str, tuple[Any, float]] = OrderedDict()
 
-ServiceIds = Union[str, list[str]]
+ServiceIds = str | list[str]
 
 
 def _cache_get(key: str, ttl: float):
@@ -96,7 +96,7 @@ class DikidiClient:
             except (httpx.HTTPError, ValueError) as e:
                 last_err = e
                 if attempt < retries - 1:
-                    await asyncio.sleep(2 ** attempt)
+                    await asyncio.sleep(2**attempt)
                     log.warning("DiKidi retry %d/%d: %s", attempt + 1, retries, e)
         raise DikidiError(f"Ошибка запроса DiKidi: {last_err}") from last_err
 
@@ -249,8 +249,8 @@ class DikidiClient:
         self,
         master_id: str,
         service_ids: list[str],
-        date_str: str,        # "2026-11-29"
-        time_str: str,        # "14:30"
+        date_str: str,  # "2026-11-29"
+        time_str: str,  # "14:30"
         client_name: str,
         client_phone: str,
     ) -> dict[str, Any]:
@@ -276,10 +276,13 @@ class DikidiClient:
 
         try:
             client = await self._get_client()
-            r = await client.post(url, headers={
-                "X-Requested-With": "XMLHttpRequest",
-                "Referer": f"{BASE_URL}/ru/record/{self.company_id}",
-            })
+            r = await client.post(
+                url,
+                headers={
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Referer": f"{BASE_URL}/ru/record/{self.company_id}",
+                },
+            )
             r.raise_for_status()
             data = r.json()
         except (httpx.HTTPError, ValueError) as e:

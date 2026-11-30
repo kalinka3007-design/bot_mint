@@ -9,45 +9,47 @@ from urllib.parse import quote
 # ==============================================
 STUDIO_CHAT_BASE = "https://t.me/MintGlow_9k1"
 
+
 def chat_url(text=""):
     if not text:
         return STUDIO_CHAT_BASE
     return f"{STUDIO_CHAT_BASE}?text={quote(text)}"
 
+
 URL_BONUS_BALANCE = chat_url("Здравствуйте! Хочу узнать баланс бонусов.")
-URL_CERTIFICATE   = chat_url("Здравствуйте! Хочу купить подарочный сертификат.")
-URL_SUBSCRIPTION  = chat_url("Здравствуйте! Интересует абонемент.")
-URL_REVIEW        = chat_url("Здравствуйте! Я оставил(а) отзыв, хочу получить бонусы.")
-URL_PAYMENT       = chat_url("Здравствуйте! Вопрос по оплате.")
-URL_TRANSFER      = chat_url("Здравствуйте! Хочу перенести запись.")
-URL_CANCEL        = chat_url("Здравствуйте! Хочу отменить запись.")
-URL_LATE          = chat_url("Здравствуйте! Я опаздываю на процедуру.")
-URL_SAME_DAY      = chat_url("Здравствуйте! Хочу записаться на сегодня.")
-URL_QUESTION      = chat_url("Здравствуйте! У меня вопрос.")
-URL_FRIEND        = chat_url("Здравствуйте! Хочу участвовать в акции «Приведи подругу».")
-URL_NEW_MASTER    = chat_url("Здравствуйте! Интересует акция «Знакомство с мастером».")
+URL_CERTIFICATE = chat_url("Здравствуйте! Хочу купить подарочный сертификат.")
+URL_SUBSCRIPTION = chat_url("Здравствуйте! Интересует абонемент.")
+URL_REVIEW = chat_url("Здравствуйте! Я оставил(а) отзыв, хочу получить бонусы.")
+URL_PAYMENT = chat_url("Здравствуйте! Вопрос по оплате.")
+URL_TRANSFER = chat_url("Здравствуйте! Хочу перенести запись.")
+URL_CANCEL = chat_url("Здравствуйте! Хочу отменить запись.")
+URL_LATE = chat_url("Здравствуйте! Я опаздываю на процедуру.")
+URL_SAME_DAY = chat_url("Здравствуйте! Хочу записаться на сегодня.")
+URL_QUESTION = chat_url("Здравствуйте! У меня вопрос.")
+URL_FRIEND = chat_url("Здравствуйте! Хочу участвовать в акции «Приведи подругу».")
+URL_NEW_MASTER = chat_url("Здравствуйте! Интересует акция «Знакомство с мастером».")
 
 DIKIDI_URL = "https://dikidi.ru/1330084?p=2.pi-po-sm&o=1"
 
-URL_REVIEW_YANDEX    = "https://clck.ru/3Ve8tD"
-URL_REVIEW_Zoon      = "https://clck.ru/3UP7Zk"
-URL_REVIEW_2GIS      = "https://clck.ru/3UP9jH"
-URL_REVIEW_GOOGLE    = "https://clck.ru/3Vu3uy"
+URL_REVIEW_YANDEX = "https://clck.ru/3Ve8tD"
+URL_REVIEW_Zoon = "https://clck.ru/3UP7Zk"
+URL_REVIEW_2GIS = "https://clck.ru/3UP9jH"
+URL_REVIEW_GOOGLE = "https://clck.ru/3Vu3uy"
 URL_REVIEW_STILISTIC = chat_url("Здравствуйте! Хочу оставить отзыв на Stilistic.")
 
-URL_MAPS_YANDEX    = "https://clck.ru/3W4kYz"
-URL_MAPS_GOOGLE    = "https://clck.ru/3W4kQh"
+URL_MAPS_YANDEX = "https://clck.ru/3W4kYz"
+URL_MAPS_GOOGLE = "https://clck.ru/3W4kQh"
 URL_ENTRANCE_PHOTO = "https://clck.ru/3W5Bn6"
 URL_CLIENT_REVIEWS = "https://clck.ru/3W4sgS"
 
 URL_TELEGRAM_CHANNEL = "https://t.me/electroepil_mint"
-URL_INSTAGRAM        = "https://www.instagram.com/mintglow_voika"
-URL_VK               = "https://vk.com/sugar_voikovskaya"
+URL_INSTAGRAM = "https://www.instagram.com/mintglow_voika"
+URL_VK = "https://vk.com/sugar_voikovskaya"
 
 PHONE_DISPLAY = "+7 916 758 51 41"
-PHONE_TEL     = "tel:+79167585141"
-URL_WHATSAPP  = "https://wa.me/79167585141"
-URL_MAX       = "https://clck.ru/3W4qCv"
+PHONE_TEL = "tel:+79167585141"
+URL_WHATSAPP = "https://wa.me/79167585141"
+URL_MAX = "https://clck.ru/3W4qCv"
 
 # ==============================================
 # АДРЕС
@@ -72,18 +74,43 @@ BOOKING = {
     "epilation": {
         "title": "⚡ Электроэпиляция",
         "services": [
-            {"name": "30 минут",  "price": "от 1 950 ₽",  "url": "https://dkd.su/1330084/s/21047026", "duration": 30},
-            {"name": "1 час",     "price": "от 3 900 ₽",  "url": "https://dkd.su/1330084/s/21047085", "duration": 60},
-            {"name": "1,5 часа",  "price": "от 5 850 ₽",  "url": "https://dkd.su/1330084/s/21047127", "duration": 90},
-            {"name": "2 часа",    "price": "от 7 800 ₽",  "url": "https://dkd.su/1330084/s/21047155", "duration": 120},
-            {"name": "3 часа",    "price": "от 11 700 ₽", "url": "https://dkd.su/1330084/s/21047192", "duration": 180},
+            {
+                "name": "30 минут",
+                "price": "от 1 950 ₽",
+                "url": "https://dkd.su/1330084/s/21047026",
+                "duration": 30,
+            },
+            {
+                "name": "1 час",
+                "price": "от 3 900 ₽",
+                "url": "https://dkd.su/1330084/s/21047085",
+                "duration": 60,
+            },
+            {
+                "name": "1,5 часа",
+                "price": "от 5 850 ₽",
+                "url": "https://dkd.su/1330084/s/21047127",
+                "duration": 90,
+            },
+            {
+                "name": "2 часа",
+                "price": "от 7 800 ₽",
+                "url": "https://dkd.su/1330084/s/21047155",
+                "duration": 120,
+            },
+            {
+                "name": "3 часа",
+                "price": "от 11 700 ₽",
+                "url": "https://dkd.su/1330084/s/21047192",
+                "duration": 180,
+            },
             # --- Виртуальные услуги «в 4 руки» (не существуют в DiKidi) ---
             {
                 "name": "Электроэпиляция в 4 руки — 2 часа",
                 "price": "уточняется",
                 "url": None,
                 "virtual": "4hands_2h",
-                "base_service_id": "21047155",   # ID услуги «2 часа» в DiKidi
+                "base_service_id": "21047155",  # ID услуги «2 часа» в DiKidi
                 "duration_minutes": 120,
             },
             {
@@ -91,12 +118,11 @@ BOOKING = {
                 "price": "уточняется",
                 "url": None,
                 "virtual": "4hands_3h",
-                "base_service_id": "21047192",   # ID услуги «3 часа» в DiKidi
+                "base_service_id": "21047192",  # ID услуги «3 часа» в DiKidi
                 "duration_minutes": 180,
             },
-        ]
+        ],
     },
-
     "laser": {
         "title": "💡 Лазерная эпиляция",
         "sub": [
@@ -104,81 +130,217 @@ BOOKING = {
                 "code": "laser_face",
                 "title": "🧴 Лицо и шея",
                 "services": [
-                    {"name": "Верхняя губа",   "price": "800 ₽",   "url": "https://dkd.su/1330084/s/20897184"},
-                    {"name": "Бакенбарды",     "price": "800 ₽",   "url": "https://dkd.su/1330084/s/20897177"},
-                    {"name": "Подбородок",     "price": "800 ₽",   "url": "https://dkd.su/1330084/s/20815139"},
-                    {"name": "Лицо полностью", "price": "2 000 ₽", "url": "https://dkd.su/1330084/s/23455286"},
-                    {"name": "Шея",            "price": "1 200 ₽", "url": "https://dkd.su/1330084/s/20897123"},
-                ]
+                    {
+                        "name": "Верхняя губа",
+                        "price": "800 ₽",
+                        "url": "https://dkd.su/1330084/s/20897184",
+                    },
+                    {
+                        "name": "Бакенбарды",
+                        "price": "800 ₽",
+                        "url": "https://dkd.su/1330084/s/20897177",
+                    },
+                    {
+                        "name": "Подбородок",
+                        "price": "800 ₽",
+                        "url": "https://dkd.su/1330084/s/20815139",
+                    },
+                    {
+                        "name": "Лицо полностью",
+                        "price": "2 000 ₽",
+                        "url": "https://dkd.su/1330084/s/23455286",
+                    },
+                    {
+                        "name": "Шея",
+                        "price": "1 200 ₽",
+                        "url": "https://dkd.su/1330084/s/20897123",
+                    },
+                ],
             },
             {
                 "code": "laser_bikini",
                 "title": "💗 Бикини, подмышки, декольте",
                 "services": [
-                    {"name": "Бикини классическое",                     "price": "1 200 ₽", "url": "https://dkd.su/1330084/s/20897160"},
-                    {"name": "Бикини глубокое",                         "price": "2 000 ₽", "url": "https://dkd.su/1330084/s/20897105"},
-                    {"name": "Бикини тотальное (включая межъягодичку)", "price": "3 000 ₽", "url": "https://dkd.su/1330084/s/23531006"},
-                    {"name": "Подмышечные впадины",                     "price": "1 200 ₽", "url": "https://dkd.su/1330084/s/20897139"},
-                    {"name": "Декольте",                                "price": "2 000 ₽", "url": "https://dkd.su/1330084/s/20897094"},
-                    {"name": "Ареолы",                                  "price": "1 200 ₽", "url": "https://dkd.su/1330084/s/23696676"},
-                ]
+                    {
+                        "name": "Бикини классическое",
+                        "price": "1 200 ₽",
+                        "url": "https://dkd.su/1330084/s/20897160",
+                    },
+                    {
+                        "name": "Бикини глубокое",
+                        "price": "2 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20897105",
+                    },
+                    {
+                        "name": "Бикини тотальное (включая межъягодичку)",
+                        "price": "3 000 ₽",
+                        "url": "https://dkd.su/1330084/s/23531006",
+                    },
+                    {
+                        "name": "Подмышечные впадины",
+                        "price": "1 200 ₽",
+                        "url": "https://dkd.su/1330084/s/20897139",
+                    },
+                    {
+                        "name": "Декольте",
+                        "price": "2 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20897094",
+                    },
+                    {
+                        "name": "Ареолы",
+                        "price": "1 200 ₽",
+                        "url": "https://dkd.su/1330084/s/23696676",
+                    },
+                ],
             },
             {
                 "code": "laser_limbs",
                 "title": "🦵 Руки и ноги",
                 "services": [
-                    {"name": "Кисти рук",               "price": "800 ₽",   "url": "https://dkd.su/1330084/s/23696666"},
-                    {"name": "Руки выше локтя",         "price": "2 000 ₽", "url": "https://dkd.su/1330084/s/20897068"},
-                    {"name": "Руки полностью",          "price": "2 500 ₽", "url": "https://dkd.su/1330084/s/20897028"},
-                    {"name": "Пальцы ног",              "price": "800 ₽",   "url": "https://dkd.su/1330084/s/20897168"},
-                    {"name": "Голени (включая колени)", "price": "2 500 ₽", "url": "https://dkd.su/1330084/s/20897037"},
-                    {"name": "Бёдра",                   "price": "2 500 ₽", "url": "https://dkd.su/1330084/s/20897054"},
-                    {"name": "Ноги полностью",          "price": "3 500 ₽", "url": "https://dkd.su/1330084/s/20897004"},
-                ]
+                    {
+                        "name": "Кисти рук",
+                        "price": "800 ₽",
+                        "url": "https://dkd.su/1330084/s/23696666",
+                    },
+                    {
+                        "name": "Руки выше локтя",
+                        "price": "2 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20897068",
+                    },
+                    {
+                        "name": "Руки полностью",
+                        "price": "2 500 ₽",
+                        "url": "https://dkd.su/1330084/s/20897028",
+                    },
+                    {
+                        "name": "Пальцы ног",
+                        "price": "800 ₽",
+                        "url": "https://dkd.su/1330084/s/20897168",
+                    },
+                    {
+                        "name": "Голени (включая колени)",
+                        "price": "2 500 ₽",
+                        "url": "https://dkd.su/1330084/s/20897037",
+                    },
+                    {
+                        "name": "Бёдра",
+                        "price": "2 500 ₽",
+                        "url": "https://dkd.su/1330084/s/20897054",
+                    },
+                    {
+                        "name": "Ноги полностью",
+                        "price": "3 500 ₽",
+                        "url": "https://dkd.su/1330084/s/20897004",
+                    },
+                ],
             },
             {
                 "code": "laser_body",
                 "title": "🔥 Корпус",
                 "services": [
-                    {"name": "Линия живота",    "price": "1 200 ₽", "url": "https://dkd.su/1330084/s/20897143"},
-                    {"name": "Живот полностью", "price": "2 000 ₽", "url": "https://dkd.su/1330084/s/20897082"},
-                    {"name": "Поясница",        "price": "1 200 ₽", "url": "https://dkd.su/1330084/s/20897133"},
-                    {"name": "Спина полностью", "price": "2 500 ₽", "url": "https://dkd.su/1330084/s/20897015"},
-                    {"name": "Ягодицы",         "price": "2 000 ₽", "url": "https://dkd.su/1330084/s/20897060"},
-                ]
+                    {
+                        "name": "Линия живота",
+                        "price": "1 200 ₽",
+                        "url": "https://dkd.su/1330084/s/20897143",
+                    },
+                    {
+                        "name": "Живот полностью",
+                        "price": "2 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20897082",
+                    },
+                    {
+                        "name": "Поясница",
+                        "price": "1 200 ₽",
+                        "url": "https://dkd.su/1330084/s/20897133",
+                    },
+                    {
+                        "name": "Спина полностью",
+                        "price": "2 500 ₽",
+                        "url": "https://dkd.su/1330084/s/20897015",
+                    },
+                    {
+                        "name": "Ягодицы",
+                        "price": "2 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20897060",
+                    },
+                ],
             },
             {
                 "code": "laser_complex",
                 "title": "⭐ Комплексы",
                 "description": "Комплекс — это несколько зон за один сеанс по выгодной цене.",
                 "services": [
-                    {"name": "ЛЭ КОМПЛЕКС: подмышки + бикини тотальное + ноги полностью",
-                     "price": "6 700 ₽", "duration": "около 1 ч 30 мин",
-                     "url": "https://dkd.su/1330084/s/20815076"},
-                    {"name": "ЛЭ КОМПЛЕКС: всё тело",
-                     "price": "12 000 ₽", "duration": "около 2 ч 30 мин",
-                     "url": "https://dkd.su/1330084/s/20815056"},
-                ]
+                    {
+                        "name": "ЛЭ КОМПЛЕКС: подмышки + бикини тотальное + ноги полностью",
+                        "price": "6 700 ₽",
+                        "duration": "около 1 ч 30 мин",
+                        "url": "https://dkd.su/1330084/s/20815076",
+                    },
+                    {
+                        "name": "ЛЭ КОМПЛЕКС: всё тело",
+                        "price": "12 000 ₽",
+                        "duration": "около 2 ч 30 мин",
+                        "url": "https://dkd.su/1330084/s/20815056",
+                    },
+                ],
             },
-        ]
+        ],
     },
-
     "depilation": {
         "title": "🌿 Депиляция (воск)",
         "services": [
-            {"name": "Бикини классическое",           "price": "1 500 ₽", "url": "https://dkd.su/1330084/s/20820206"},
-            {"name": "Бикини глубокое",               "price": "2 200 ₽", "url": "https://dkd.su/1330084/s/20820195"},
-            {"name": "Подмышки",                      "price": "800 ₽",   "url": "https://dkd.su/1330084/s/20820217"},
-            {"name": "Лицо полностью",                "price": "1 500 ₽", "url": "https://dkd.su/1330084/s/23316755"},
-            {"name": "Руки до локтя (включительно)",  "price": "800 ₽",   "url": "https://dkd.su/1330084/s/20820101"},
-            {"name": "Руки полностью",                "price": "1 200 ₽", "url": "https://dkd.su/1330084/s/20820113"},
-            {"name": "Ягодицы",                       "price": "1 000 ₽", "url": "https://dkd.su/1330084/s/20820091"},
-            {"name": "Ноги выше колена (бедро)",      "price": "1 000 ₽", "url": "https://dkd.su/1330084/s/20820116"},
-            {"name": "Ноги до колена (включительно)", "price": "1 000 ₽", "url": "https://dkd.su/1330084/s/20820123"},
-            {"name": "Ноги полностью",                "price": "1 800 ₽", "url": "https://dkd.su/1330084/s/20820125"},
-        ]
+            {
+                "name": "Бикини классическое",
+                "price": "1 500 ₽",
+                "url": "https://dkd.su/1330084/s/20820206",
+            },
+            {
+                "name": "Бикини глубокое",
+                "price": "2 200 ₽",
+                "url": "https://dkd.su/1330084/s/20820195",
+            },
+            {
+                "name": "Подмышки",
+                "price": "800 ₽",
+                "url": "https://dkd.su/1330084/s/20820217",
+            },
+            {
+                "name": "Лицо полностью",
+                "price": "1 500 ₽",
+                "url": "https://dkd.su/1330084/s/23316755",
+            },
+            {
+                "name": "Руки до локтя (включительно)",
+                "price": "800 ₽",
+                "url": "https://dkd.su/1330084/s/20820101",
+            },
+            {
+                "name": "Руки полностью",
+                "price": "1 200 ₽",
+                "url": "https://dkd.su/1330084/s/20820113",
+            },
+            {
+                "name": "Ягодицы",
+                "price": "1 000 ₽",
+                "url": "https://dkd.su/1330084/s/20820091",
+            },
+            {
+                "name": "Ноги выше колена (бедро)",
+                "price": "1 000 ₽",
+                "url": "https://dkd.su/1330084/s/20820116",
+            },
+            {
+                "name": "Ноги до колена (включительно)",
+                "price": "1 000 ₽",
+                "url": "https://dkd.su/1330084/s/20820123",
+            },
+            {
+                "name": "Ноги полностью",
+                "price": "1 800 ₽",
+                "url": "https://dkd.su/1330084/s/20820125",
+            },
+        ],
     },
-
     "body": {
         "title": "🔸 Эстетика тела",
         "sub": [
@@ -186,25 +348,49 @@ BOOKING = {
                 "code": "body_sfera",
                 "title": "🌀 Сфера для тела",
                 "services": [
-                    {"name": "Сфера для тела (30 мин)", "price": "3 000 ₽", "url": "https://dkd.su/1330084/s/20814508"},
-                    {"name": "Сфера для тела (60 мин)", "price": "5 000 ₽", "url": "https://dkd.su/1330084/s/20814598"},
-                ]
+                    {
+                        "name": "Сфера для тела (30 мин)",
+                        "price": "3 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20814508",
+                    },
+                    {
+                        "name": "Сфера для тела (60 мин)",
+                        "price": "5 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20814598",
+                    },
+                ],
             },
             {
                 "code": "body_vibro",
                 "title": "📳 Вибрационный массаж",
                 "services": [
-                    {"name": "Вибрационный массаж (30 мин)", "price": "3 000 ₽", "url": "https://dkd.su/1330084/s/23598636"},
-                    {"name": "Вибрационный массаж (60 мин)", "price": "5 000 ₽", "url": "https://dkd.su/1330084/s/23598639"},
-                ]
+                    {
+                        "name": "Вибрационный массаж (30 мин)",
+                        "price": "3 000 ₽",
+                        "url": "https://dkd.su/1330084/s/23598636",
+                    },
+                    {
+                        "name": "Вибрационный массаж (60 мин)",
+                        "price": "5 000 ₽",
+                        "url": "https://dkd.su/1330084/s/23598639",
+                    },
+                ],
             },
             {
                 "code": "body_indiba",
                 "title": "🌿 Индиба",
                 "services": [
-                    {"name": "Индиба (30 мин)", "price": "3 000 ₽", "url": "https://dkd.su/1330084/s/21546214"},
-                    {"name": "Индиба (80 мин)", "price": "5 500 ₽", "url": "https://dkd.su/1330084/s/22545898"},
-                ]
+                    {
+                        "name": "Индиба (30 мин)",
+                        "price": "3 000 ₽",
+                        "url": "https://dkd.su/1330084/s/21546214",
+                    },
+                    {
+                        "name": "Индиба (80 мин)",
+                        "price": "5 500 ₽",
+                        "url": "https://dkd.su/1330084/s/22545898",
+                    },
+                ],
             },
             {
                 "code": "body_complex",
@@ -216,56 +402,175 @@ BOOKING = {
                     "за один сеанс."
                 ),
                 "services": [
-                    {"name": "Комплекс 2 в 1 (70 мин)", "price": "5 500 ₽", "url": "https://dkd.su/1330084/s/20814494"},
-                    {"name": "Комплекс 3 в 1 (90 мин)", "price": "7 000 ₽", "url": "https://dkd.su/1330084/s/20814500"},
-                ]
+                    {
+                        "name": "Комплекс 2 в 1 (70 мин)",
+                        "price": "5 500 ₽",
+                        "url": "https://dkd.su/1330084/s/20814494",
+                    },
+                    {
+                        "name": "Комплекс 3 в 1 (90 мин)",
+                        "price": "7 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20814500",
+                    },
+                ],
             },
         ],
         "services": [
-            {"name": "Горячий вакуумный массаж (30 мин)", "price": "3 000 ₽", "url": "https://dkd.su/1330084/s/20814603"},
-            {"name": "Микроволны (30 мин)",                "price": "3 000 ₽", "url": "https://dkd.su/1330084/s/20814656"},
-        ]
+            {
+                "name": "Горячий вакуумный массаж (30 мин)",
+                "price": "3 000 ₽",
+                "url": "https://dkd.su/1330084/s/20814603",
+            },
+            {
+                "name": "Микроволны (30 мин)",
+                "price": "3 000 ₽",
+                "url": "https://dkd.su/1330084/s/20814656",
+            },
+        ],
     },
-
     "cosmetology": {
         "title": "🔹 Эстетика лица",
         "sub": [
-            {"code": "cos_clean", "title": "🧼 Чистки", "services": [
-                {"name": "Экспресс-чистка УЗ (1 час)",                    "price": "2 500 ₽", "url": "https://dkd.su/1330084/s/23704035"},
-                {"name": "УЗ-чистка по Comodex (1 ч 30 мин)",              "price": "4 000 ₽", "url": "https://dkd.su/1330084/s/20814456"},
-                {"name": "Механическая чистка по Comodex (1 ч 30 мин)",    "price": "4 000 ₽", "url": "https://dkd.su/1330084/s/20814450"},
-                {"name": "Комбинированная чистка по Comodex (1 ч 45 мин)", "price": "5 000 ₽", "url": "https://dkd.su/1330084/s/20814462"},
-            ]},
-            {"code": "cos_care", "title": "💧 Уходы", "sub": [
-                {"code": "care_line", "title": "Line Repair", "services": [
-                    {"name": "Уход Line Repair (60 мин)",          "price": "4 000 ₽", "url": "https://dkd.su/1330084/s/21586852"},
-                    {"name": "Уход Line Repair + массаж (90 мин)", "price": "5 000 ₽", "url": "https://dkd.su/1330084/s/21586883"},
-                ]},
-                {"code": "care_unstress", "title": "Unstress", "services": [
-                    {"name": "Уход Unstress (60 мин)",          "price": "3 500 ₽", "url": "https://dkd.su/1330084/s/20814430"},
-                    {"name": "Уход Unstress + массаж (90 мин)", "price": "4 500 ₽", "url": "https://dkd.su/1330084/s/20814424"},
-                ]},
-                {"code": "care_bio", "title": "Bio Phyto", "services": [
-                    {"name": "Уход Bio Phyto (60 мин)",          "price": "3 500 ₽", "url": "https://dkd.su/1330084/s/20814410"},
-                    {"name": "Уход Bio Phyto + массаж (90 мин)", "price": "4 500 ₽", "url": "https://dkd.su/1330084/s/20814400"},
-                ]},
-                {"code": "care_comodex", "title": "Comodex", "services": [
-                    {"name": "Уход Comodex (60 мин)", "price": "3 700 ₽", "url": "https://dkd.su/1330084/s/20814372"},
-                ]},
-            ]},
-            {"code": "cos_peel", "title": "🍃 Пилинги", "services": [
-                {"name": "Миндальный пилинг (75 мин)",  "price": "3 500 ₽", "url": "https://dkd.su/1330084/s/20814302"},
-                {"name": "Пилинг Rose de Mer (75 мин)", "price": "4 000 ₽", "url": "https://dkd.su/1330084/s/20814310"},
-            ]},
-            {"code": "cos_appar", "title": "🌀 Сфера и комплекс для лица", "services": [
-                {"name": "Сфера для лица (30 мин)",    "price": "3 000 ₽", "url": "https://dkd.su/1330084/s/20814482"},
-                {"name": "Комплекс для лица (60 мин)", "price": "5 000 ₽", "url": "https://dkd.su/1330084/s/20814477"},
-            ]},
-            {"code": "cos_manual", "title": "💧 Массаж лица", "services": [
-                {"name": "Массаж лица классический (30 мин)",                "price": "1 500 ₽", "url": "https://dkd.su/1330084/s/23704065"},
-                {"name": "Массаж лица классический по маске/крему (30 мин)", "price": "2 000 ₽", "url": "https://dkd.su/1330084/s/20814274"},
-            ]},
-        ]
+            {
+                "code": "cos_clean",
+                "title": "🧼 Чистки",
+                "services": [
+                    {
+                        "name": "Экспресс-чистка УЗ (1 час)",
+                        "price": "2 500 ₽",
+                        "url": "https://dkd.su/1330084/s/23704035",
+                    },
+                    {
+                        "name": "УЗ-чистка по Comodex (1 ч 30 мин)",
+                        "price": "4 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20814456",
+                    },
+                    {
+                        "name": "Механическая чистка по Comodex (1 ч 30 мин)",
+                        "price": "4 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20814450",
+                    },
+                    {
+                        "name": "Комбинированная чистка по Comodex (1 ч 45 мин)",
+                        "price": "5 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20814462",
+                    },
+                ],
+            },
+            {
+                "code": "cos_care",
+                "title": "💧 Уходы",
+                "sub": [
+                    {
+                        "code": "care_line",
+                        "title": "Line Repair",
+                        "services": [
+                            {
+                                "name": "Уход Line Repair (60 мин)",
+                                "price": "4 000 ₽",
+                                "url": "https://dkd.su/1330084/s/21586852",
+                            },
+                            {
+                                "name": "Уход Line Repair + массаж (90 мин)",
+                                "price": "5 000 ₽",
+                                "url": "https://dkd.su/1330084/s/21586883",
+                            },
+                        ],
+                    },
+                    {
+                        "code": "care_unstress",
+                        "title": "Unstress",
+                        "services": [
+                            {
+                                "name": "Уход Unstress (60 мин)",
+                                "price": "3 500 ₽",
+                                "url": "https://dkd.su/1330084/s/20814430",
+                            },
+                            {
+                                "name": "Уход Unstress + массаж (90 мин)",
+                                "price": "4 500 ₽",
+                                "url": "https://dkd.su/1330084/s/20814424",
+                            },
+                        ],
+                    },
+                    {
+                        "code": "care_bio",
+                        "title": "Bio Phyto",
+                        "services": [
+                            {
+                                "name": "Уход Bio Phyto (60 мин)",
+                                "price": "3 500 ₽",
+                                "url": "https://dkd.su/1330084/s/20814410",
+                            },
+                            {
+                                "name": "Уход Bio Phyto + массаж (90 мин)",
+                                "price": "4 500 ₽",
+                                "url": "https://dkd.su/1330084/s/20814400",
+                            },
+                        ],
+                    },
+                    {
+                        "code": "care_comodex",
+                        "title": "Comodex",
+                        "services": [
+                            {
+                                "name": "Уход Comodex (60 мин)",
+                                "price": "3 700 ₽",
+                                "url": "https://dkd.su/1330084/s/20814372",
+                            },
+                        ],
+                    },
+                ],
+            },
+            {
+                "code": "cos_peel",
+                "title": "🍃 Пилинги",
+                "services": [
+                    {
+                        "name": "Миндальный пилинг (75 мин)",
+                        "price": "3 500 ₽",
+                        "url": "https://dkd.su/1330084/s/20814302",
+                    },
+                    {
+                        "name": "Пилинг Rose de Mer (75 мин)",
+                        "price": "4 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20814310",
+                    },
+                ],
+            },
+            {
+                "code": "cos_appar",
+                "title": "🌀 Сфера и комплекс для лица",
+                "services": [
+                    {
+                        "name": "Сфера для лица (30 мин)",
+                        "price": "3 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20814482",
+                    },
+                    {
+                        "name": "Комплекс для лица (60 мин)",
+                        "price": "5 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20814477",
+                    },
+                ],
+            },
+            {
+                "code": "cos_manual",
+                "title": "💧 Массаж лица",
+                "services": [
+                    {
+                        "name": "Массаж лица классический (30 мин)",
+                        "price": "1 500 ₽",
+                        "url": "https://dkd.su/1330084/s/23704065",
+                    },
+                    {
+                        "name": "Массаж лица классический по маске/крему (30 мин)",
+                        "price": "2 000 ₽",
+                        "url": "https://dkd.su/1330084/s/20814274",
+                    },
+                ],
+            },
+        ],
     },
 }
 
@@ -361,7 +666,7 @@ MASTERS = {
             "• Лазерная эпиляция\n"
             "• Восковая депиляция\n\n"
             "⚠️ Осторожно: цена выше — Алла топ-мастер с самым большим опытом в студии."
-        )
+        ),
     },
     "alena": {
         "title": "👩 Алёна — эстетика тела и лица",
@@ -371,7 +676,7 @@ MASTERS = {
             "• Коррекция фигуры\n"
             "• Лазерная эпиляция\n"
             "• Уходы за лицом"
-        )
+        ),
     },
     "maria": {
         "title": "👩 Мария — эпиляция электро/лазер/воск",
@@ -382,7 +687,7 @@ MASTERS = {
             "• Электроэпиляция — 65 ₽/мин\n"
             "• Лазерная эпиляция\n"
             "• Восковая депиляция"
-        )
+        ),
     },
     "rimma": {
         "title": "👩 Римма — электроэпиляция",
@@ -391,9 +696,8 @@ MASTERS = {
             "Опыт более 4 лет\n\n"
             "Специализация:\n"
             "• Электроэпиляция — 65 ₽/мин"
-        )
+        ),
     },
-
 }
 
 # ==============================================

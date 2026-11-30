@@ -4,6 +4,7 @@
 Импортируется обоими модулями, чтобы избежать циклических зависимостей.
 Сохраняется в stats.json (путь настраивается через STATS_FILE).
 """
+
 from __future__ import annotations
 
 import datetime
@@ -18,30 +19,30 @@ stats = {
     "starts": 0,
     "clicks": 0,
     "funnel": {
-        "main_menu": 0,             # /start, main:menu
-        "booking_choice": 0,        # main:booking
-        "services_branch": 0,       # book:start_services
-        "masters_branch": 0,        # slot:start
-        "master": 0,                # slot:master:* (выбрали конкретного мастера)
-        "category": 0,              # book:<code> или slot:cat:<code>
-        "service": 0,               # srv*/* или slot:srv*
-        "masters_for_service": 0,   # slot:msrv:* (старая ветка)
-        "dates_shown": 0,           # _render_dates отработал
-        "times_shown": 0,           # slot:date:* (показали времена)
-        "time_clicked": 0,          # slot:time:* (выбрали конкретное время)
-        "no_slots_14days": 0,       # «окон нет за 14 дней»
+        "main_menu": 0,  # /start, main:menu
+        "booking_choice": 0,  # main:booking
+        "services_branch": 0,  # book:start_services
+        "masters_branch": 0,  # slot:start
+        "master": 0,  # slot:master:* (выбрали конкретного мастера)
+        "category": 0,  # book:<code> или slot:cat:<code>
+        "service": 0,  # srv*/* или slot:srv*
+        "masters_for_service": 0,  # slot:msrv:* (старая ветка)
+        "dates_shown": 0,  # _render_dates отработал
+        "times_shown": 0,  # slot:date:* (показали времена)
+        "time_clicked": 0,  # slot:time:* (выбрали конкретное время)
+        "no_slots_14days": 0,  # «окон нет за 14 дней»
         # --- 4hands ---
-        "4hands_used": 0,           # открыли ветку «4 руки»
-        "4hands_completed": 0,      # дошли до подтверждения
+        "4hands_used": 0,  # открыли ветку «4 руки»
+        "4hands_completed": 0,  # дошли до подтверждения
         # --- Корзина ---
-        "cart_used": 0,             # открыли экран корзины
-        "cart_added": 0,            # добавили услугу
-        "cart_removed": 0,          # убрали услугу
-        "cart_multi_search": 0,     # искали время для 2+ услуг (мультизапрос)
+        "cart_used": 0,  # открыли экран корзины
+        "cart_added": 0,  # добавили услугу
+        "cart_removed": 0,  # убрали услугу
+        "cart_multi_search": 0,  # искали время для 2+ услуг (мультизапрос)
     },
     "categories": {},
-    "admin_requests_booking": 0,    # заявки на запись (абонементы)
-    "admin_requests_other": 0,      # остальные обращения к админу
+    "admin_requests_booking": 0,  # заявки на запись (абонементы)
+    "admin_requests_other": 0,  # остальные обращения к админу
     "subscriptions": 0,
     "started_at": datetime.datetime.now(MSK),
 }
@@ -68,9 +69,7 @@ def save() -> None:
         payload["started_at"] = stats["started_at"].isoformat()
         target = os.path.abspath(STATS_FILE)
         directory = os.path.dirname(target) or "."
-        fd, temp_path = tempfile.mkstemp(
-            prefix=".stats-", suffix=".tmp", dir=directory
-        )
+        fd, temp_path = tempfile.mkstemp(prefix=".stats-", suffix=".tmp", dir=directory)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False)
@@ -89,10 +88,15 @@ def save() -> None:
 
 def load() -> None:
     try:
-        with open(STATS_FILE, "r", encoding="utf-8") as f:
+        with open(STATS_FILE, encoding="utf-8") as f:
             saved = json.load(f)
-        for k in ("starts", "clicks", "subscriptions",
-                   "admin_requests_booking", "admin_requests_other"):
+        for k in (
+            "starts",
+            "clicks",
+            "subscriptions",
+            "admin_requests_booking",
+            "admin_requests_other",
+        ):
             v = saved.get(k)
             if isinstance(v, int) and v >= 0:
                 stats[k] = v

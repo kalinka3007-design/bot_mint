@@ -1,47 +1,82 @@
 # bot.py
-import os
-import re
 import datetime
 import logging
+import os
+import re
 
 from dotenv import load_dotenv
+
 load_dotenv(".env.local")
 load_dotenv()
 
-from telegram import Update, InlineKeyboardButton
+from telegram import InlineKeyboardButton, Update
 from telegram.ext import (
-    Application, MessageHandler, CommandHandler,
-    CallbackQueryHandler, filters, ContextTypes
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
 )
-
-from content import (
-    BOOKING, MASTERS, PREP_TEXTS, AFTER_TEXTS, PROMO_TEXTS, PRICE_TEXTS, FAQ_TEXTS,
-    ADDRESS_TEXT, ABONEMENT_SECTIONS,
-    DIKIDI_URL,
-    URL_BONUS_BALANCE, URL_CERTIFICATE, URL_SUBSCRIPTION,
-    URL_FRIEND, URL_REVIEW, URL_PAYMENT, URL_TRANSFER, URL_CANCEL,
-    URL_LATE, URL_SAME_DAY, URL_QUESTION, URL_NEW_MASTER,
-    URL_REVIEW_YANDEX, URL_REVIEW_Zoon, URL_REVIEW_2GIS, URL_REVIEW_GOOGLE,
-    URL_REVIEW_STILISTIC,
-    URL_MAPS_YANDEX, URL_MAPS_GOOGLE, URL_ENTRANCE_PHOTO, URL_CLIENT_REVIEWS,
-    URL_TELEGRAM_CHANNEL, URL_INSTAGRAM, URL_VK,
-    PHONE_DISPLAY, PHONE_TEL, URL_WHATSAPP, URL_MAX,
-    chat_url,
-)
-
-from utils import kb, hp, safe_edit, MAX_MSG_LEN
-from slot_finder import (
-    slot_callback, SLOT_FINDER_PREFIX,
-    SERVICE_BY_ID, VIRTUAL_SERVICES,
-    _masters_for_service, _sort_masters, _4h_search,
-    _get_filterable_masters, _format_ru_date, MAX_4H_OPTIONS,
-    dikidi,
-    close_direct_booking_client,
-)
-from dikidi_client import service_id_from_url
 
 import stats_store
-from stats_store import stats, MSK
+from content import (
+    ABONEMENT_SECTIONS,
+    ADDRESS_TEXT,
+    AFTER_TEXTS,
+    BOOKING,
+    DIKIDI_URL,
+    FAQ_TEXTS,
+    MASTERS,
+    PHONE_DISPLAY,
+    PHONE_TEL,
+    PREP_TEXTS,
+    PRICE_TEXTS,
+    PROMO_TEXTS,
+    URL_BONUS_BALANCE,
+    URL_CANCEL,
+    URL_CERTIFICATE,
+    URL_CLIENT_REVIEWS,
+    URL_ENTRANCE_PHOTO,
+    URL_FRIEND,
+    URL_INSTAGRAM,
+    URL_LATE,
+    URL_MAPS_GOOGLE,
+    URL_MAPS_YANDEX,
+    URL_MAX,
+    URL_NEW_MASTER,
+    URL_PAYMENT,
+    URL_QUESTION,
+    URL_REVIEW,
+    URL_REVIEW_2GIS,
+    URL_REVIEW_GOOGLE,
+    URL_REVIEW_STILISTIC,
+    URL_REVIEW_YANDEX,
+    URL_SAME_DAY,
+    URL_SUBSCRIPTION,
+    URL_TELEGRAM_CHANNEL,
+    URL_TRANSFER,
+    URL_VK,
+    URL_WHATSAPP,
+    URL_REVIEW_Zoon,
+    chat_url,
+)
+from dikidi_client import service_id_from_url
+from slot_finder import (
+    MAX_4H_OPTIONS,
+    SERVICE_BY_ID,
+    VIRTUAL_SERVICES,
+    _4h_search,
+    _format_ru_date,
+    _get_filterable_masters,
+    _masters_for_service,
+    _sort_masters,
+    close_direct_booking_client,
+    dikidi,
+    slot_callback,
+)
+from stats_store import MSK, stats
+from utils import hp, kb, safe_edit
 
 log = logging.getLogger(__name__)
 
@@ -60,15 +95,33 @@ REPORT_TIME = datetime.time(hour=10, minute=0, tzinfo=MSK)
 
 # Ключи user_data, сбрасываемые при /start (висящее состояние)
 _EPHEMERAL_KEYS = (
-    "4h_all_options", "4h_virtual", "4h_service_name",
-    "4h_filter_mid", "4h_filter_reason", "4h_context_name",
-    "4h_selected", "4h_searched_days",
-    "slot_master_id", "slot_master_name", "slot_tree", "slot_path",
-    "slot_service_id", "slot_service_name", "slot_service_url",
-    "slot_service_booking_cb", "slot_service_parent_code",
-    "slot_back_to_services", "slot_day", "slot_selected_time",
-    "slot_msrv_sid", "slot_msrv_back_cb", "slot_msrv_masters",
-    "awaiting", "pending_bookings", "client_name", "client_phone",
+    "4h_all_options",
+    "4h_virtual",
+    "4h_service_name",
+    "4h_filter_mid",
+    "4h_filter_reason",
+    "4h_context_name",
+    "4h_selected",
+    "4h_searched_days",
+    "slot_master_id",
+    "slot_master_name",
+    "slot_tree",
+    "slot_path",
+    "slot_service_id",
+    "slot_service_name",
+    "slot_service_url",
+    "slot_service_booking_cb",
+    "slot_service_parent_code",
+    "slot_back_to_services",
+    "slot_day",
+    "slot_selected_time",
+    "slot_msrv_sid",
+    "slot_msrv_back_cb",
+    "slot_msrv_masters",
+    "awaiting",
+    "pending_bookings",
+    "client_name",
+    "client_phone",
     "pending_booking_kind",
     "pending_booking_attempt_id",
 )
@@ -78,20 +131,19 @@ _EPHEMERAL_KEYS = (
 # ОТЧЁТ
 # ==============================================
 
+
 def fmt_top_categories():
     if not stats.get("categories"):
         return "— нет данных —"
     title_map = {
-        "epilation":   "⚡ Электроэпиляция",
-        "laser":       "💡 Лазерная эпиляция",
-        "depilation":  "🌿 Депиляция",
-        "body":        "🔸 Эстетика тела",
+        "epilation": "⚡ Электроэпиляция",
+        "laser": "💡 Лазерная эпиляция",
+        "depilation": "🌿 Депиляция",
+        "body": "🔸 Эстетика тела",
         "cosmetology": "🔹 Эстетика лица",
     }
     items = sorted(stats["categories"].items(), key=lambda x: -x[1])[:3]
-    return "\n".join(
-        f"{i}. {title_map.get(c, c)} — {n}" for i, (c, n) in enumerate(items, 1)
-    )
+    return "\n".join(f"{i}. {title_map.get(c, c)} — {n}" for i, (c, n) in enumerate(items, 1))
 
 
 def build_report():
@@ -186,6 +238,7 @@ async def _healthcheck_job(context: ContextTypes.DEFAULT_TYPE):
 # DEEP-LINK (?start=...)
 # ==============================================
 
+
 async def _deeplink_slots(update: Update, context: ContextTypes.DEFAULT_TYPE, sid: str):
     message = update.effective_message
     if not message:
@@ -195,8 +248,7 @@ async def _deeplink_slots(update: Update, context: ContextTypes.DEFAULT_TYPE, si
     if not service:
         await message.reply_text(
             "⚠️ Услуга не найдена.\n\nПопробуйте начать с главного меню.",
-            reply_markup=kb([InlineKeyboardButton("🏠 Главное меню",
-                                                   callback_data="main:menu")]),
+            reply_markup=kb([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]),
         )
         return
 
@@ -210,27 +262,29 @@ async def _deeplink_slots(update: Update, context: ContextTypes.DEFAULT_TYPE, si
     if not filtered:
         await message.reply_text(
             f"⚠️ К сожалению, ни один мастер сейчас не выполняет услугу «{service['name']}».",
-            reply_markup=kb([InlineKeyboardButton("🏠 Главное меню",
-                                                   callback_data="main:menu")]),
+            reply_markup=kb([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]),
         )
         return
 
     sorted_masters = dict(_sort_masters(filtered))
     context.user_data["slot_msrv_masters"] = sorted_masters
 
-    rows = [[InlineKeyboardButton(n, callback_data=f"slot:msrv_go:{mid}")]
-            for mid, n in sorted_masters.items()]
+    rows = [
+        [InlineKeyboardButton(n, callback_data=f"slot:msrv_go:{mid}")]
+        for mid, n in sorted_masters.items()
+    ]
     rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
     await message.reply_text(
-        hp(f"📅 Хочу записаться → {service['name']}",
-           f"✅ {service['name']} — {service['price']}\n\nВыберите мастера:"),
+        hp(
+            f"📅 Хочу записаться → {service['name']}",
+            f"✅ {service['name']} — {service['price']}\n\nВыберите мастера:",
+        ),
         reply_markup=kb(*rows),
     )
 
 
-async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE,
-                            virtual_code: str):
+async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE, virtual_code: str):
     message = update.effective_message
     if not message:
         return
@@ -239,8 +293,7 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE,
     if not service:
         await message.reply_text(
             "⚠️ Услуга не найдена.\n\nПопробуйте начать с главного меню.",
-            reply_markup=kb([InlineKeyboardButton("🏠 Главное меню",
-                                                   callback_data="main:menu")]),
+            reply_markup=kb([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]),
         )
         return
 
@@ -250,8 +303,10 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE,
     options, error, days = await _4h_search(service["base_service_id"])
 
     if error == "not_enough_masters" or not options:
-        msg = (f"Здравствуйте! Хочу записаться на {service['name'].lower()}. "
-               f"Подскажите, как это можно организовать.")
+        msg = (
+            f"Здравствуйте! Хочу записаться на {service['name'].lower()}. "
+            f"Подскажите, как это можно организовать."
+        )
         admin_url = chat_url(msg)
 
         if error == "not_enough_masters":
@@ -273,8 +328,14 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
         rows = []
         if virtual_code == "4hands_3h" and error != "not_enough_masters":
-            rows.append([InlineKeyboardButton("🤝 Показать варианты на 2 часа",
-                                              callback_data="slot:4h_start:4hands_2h")])
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        "🤝 Показать варианты на 2 часа",
+                        callback_data="slot:4h_start:4hands_2h",
+                    )
+                ]
+            )
         rows.append([InlineKeyboardButton("💬 Написать администратору", url=admin_url)])
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
@@ -307,17 +368,20 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
     rows = []
     for i in range(0, len(options), 3):
-        row = [InlineKeyboardButton(str(j + 1), callback_data=f"slot:4h_pick:{j}")
-               for j in range(i, min(i + 3, len(options)))]
+        row = [
+            InlineKeyboardButton(str(j + 1), callback_data=f"slot:4h_pick:{j}")
+            for j in range(i, min(i + 3, len(options)))
+        ]
         rows.append(row)
 
     filterable = _get_filterable_masters(context)
     if len(filterable) >= 2:
         names = list(filterable.items())
         for i in range(0, len(names), 2):
-            row = [InlineKeyboardButton(f"👩 {name}",
-                                         callback_data=f"slot:4h_filter:{mid}")
-                   for mid, name in names[i:i + 2]]
+            row = [
+                InlineKeyboardButton(f"👩 {name}", callback_data=f"slot:4h_filter:{mid}")
+                for mid, name in names[i : i + 2]
+            ]
             rows.append(row)
 
     rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
@@ -331,6 +395,7 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE,
 # ==============================================
 # УТИЛИТЫ
 # ==============================================
+
 
 def parse_price(price_str: str) -> int:
     main_part = price_str.split("/")[0]
@@ -351,31 +416,39 @@ def find_service(service_callback: str):
     if parts[0] == "srv2" and len(parts) >= 4:
         parent = BOOKING[parts[1]]
         sub = next(s for s in parent["sub"] if s["code"] == parts[2])
-        return sub["services"][int(parts[3])], parts[1], f"{parent['title']} → {sub['title']}"
+        return (
+            sub["services"][int(parts[3])],
+            parts[1],
+            f"{parent['title']} → {sub['title']}",
+        )
     if parts[0] == "srv3" and len(parts) >= 5:
         parent = BOOKING[parts[1]]
         sub = next(s for s in parent["sub"] if s["code"] == parts[2])
         sub2 = next(s for s in sub["sub"] if s["code"] == parts[3])
-        return sub2["services"][int(parts[4])], parts[1], f"{parent['title']} → {sub2['title']}"
+        return (
+            sub2["services"][int(parts[4])],
+            parts[1],
+            f"{parent['title']} → {sub2['title']}",
+        )
     return None, None, None
 
 
 def get_parent_short_name(parent_code):
     return {
-        "laser":       "лазерную эпиляцию",
-        "body":        "эстетику тела",
-        "epilation":   "электроэпиляцию",
-        "depilation":  "депиляцию",
+        "laser": "лазерную эпиляцию",
+        "body": "эстетику тела",
+        "epilation": "электроэпиляцию",
+        "depilation": "депиляцию",
         "cosmetology": "эстетику лица",
     }.get(parent_code, parent_code)
 
 
 def _back_title_for(code):
     return {
-        "epilation":   "выбору длительности",
-        "laser":       "выбору зоны",
-        "depilation":  "выбору зоны",
-        "body":        "выбору процедуры",
+        "epilation": "выбору длительности",
+        "laser": "выбору зоны",
+        "depilation": "выбору зоны",
+        "body": "выбору процедуры",
         "cosmetology": "эстетике лица",
     }.get(code, "назад")
 
@@ -383,6 +456,7 @@ def _back_title_for(code):
 # ==============================================
 # УВЕДОМЛЕНИЯ АДМИНУ
 # ==============================================
+
 
 async def notify_admin(update, context, tag="", extra=""):
     if not ADMIN_ID:
@@ -401,7 +475,7 @@ async def notify_admin(update, context, tag="", extra=""):
                 f"🆔 ID: {user.id}\n"
                 f"{extra}\n\n"
                 f"➡️ Ответить: /reply {user.id} [текст]"
-            )
+            ),
         )
         stats_store.bump("admin_requests_other")
         stats_store.save()
@@ -428,7 +502,7 @@ async def notify_admin_button(update, context, tag, extra="", kind="other"):
                 f"🆔 ID: {user.id}\n"
                 f"{extra}\n\n"
                 f"➡️ Ответить: /reply {user.id} [текст]"
-            )
+            ),
         )
         if kind == "booking":
             stats_store.bump("admin_requests_booking")
@@ -463,15 +537,16 @@ async def reply_to_user(update, context):
 # ГЛАВНОЕ МЕНЮ
 # ==============================================
 
+
 def main_menu_keyboard(user_id=None):
     rows = [
-        [InlineKeyboardButton("📅 Записаться",         callback_data="main:booking")],
-        [InlineKeyboardButton("📚 Подготовка к эпиляции",   callback_data="main:prep")],
-        [InlineKeyboardButton("💆 Уход после эпиляции",     callback_data="main:after")],
-        [InlineKeyboardButton("📋 Прайс-лист",              callback_data="main:price")],
-        [InlineKeyboardButton("🎁 Бонусы и специальные предложения",          callback_data="main:promo")],
-        [InlineKeyboardButton("ℹ️ О студии",                callback_data="main:about")],
-        [InlineKeyboardButton("✍️ Задать вопрос",           callback_data="main:ask")],
+        [InlineKeyboardButton("📅 Записаться", callback_data="main:booking")],
+        [InlineKeyboardButton("📚 Подготовка к эпиляции", callback_data="main:prep")],
+        [InlineKeyboardButton("💆 Уход после эпиляции", callback_data="main:after")],
+        [InlineKeyboardButton("📋 Прайс-лист", callback_data="main:price")],
+        [InlineKeyboardButton("🎁 Бонусы и специальные предложения", callback_data="main:promo")],
+        [InlineKeyboardButton("ℹ️ О студии", callback_data="main:about")],
+        [InlineKeyboardButton("✍️ Задать вопрос", callback_data="main:ask")],
     ]
     if ADMIN_ID and user_id == ADMIN_ID:
         rows.append([InlineKeyboardButton("📊 Статистика", callback_data="main:stats")])
@@ -498,7 +573,7 @@ async def start_command(update, context):
     if context.args:
         arg = (context.args[0] or "").strip()
         if arg.startswith("slots_"):
-            sid = arg[len("slots_"):].strip()
+            sid = arg[len("slots_") :].strip()
             if sid.isdigit():
                 await _deeplink_slots(update, context, sid)
                 return
@@ -538,6 +613,7 @@ async def show_main_menu(update, context):
 # УНИВЕРСАЛЬНЫЙ ОБРАБОТЧИК
 # ==============================================
 
+
 async def universal_callback(update, context):
     query = update.callback_query
     data = query.data
@@ -571,9 +647,12 @@ async def universal_callback(update, context):
         if data == "main:stats":
             if not ADMIN_ID or query.from_user.id != ADMIN_ID:
                 return
-            await safe_edit(query, context, build_report(),
-                            kb([InlineKeyboardButton("🏠 Главное меню",
-                                                       callback_data="main:menu")]))
+            await safe_edit(
+                query,
+                context,
+                build_report(),
+                kb([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]),
+            )
             return
         if data == "main:booking":
             stats_store.bump("funnel.booking_choice")
@@ -608,16 +687,16 @@ async def universal_callback(update, context):
 
         triggers = {
             "notify:certificate": "🎁 СЕРТИФИКАТ",
-            "notify:bonus":       "💰 БАЛАНС БОНУСОВ",
-            "notify:friend":      "👯 ПРИВЕДИ ПОДРУГУ",
-            "notify:review":      "⭐ ОТЗЫВ",
-            "notify:payment":     "💳 ОПЛАТА",
-            "notify:transfer":    "🔄 ПЕРЕНОС",
-            "notify:cancel":      "❌ ОТМЕНА",
-            "notify:late":        "⏰ ОПОЗДАНИЕ",
-            "notify:same_day":    "📅 ЗАПИСЬ ДЕНЬ В ДЕНЬ",
-            "notify:question":    "✍️ ВОПРОС",
-            "notify:subscription":"📦 АБОНЕМЕНТ",
+            "notify:bonus": "💰 БАЛАНС БОНУСОВ",
+            "notify:friend": "👯 ПРИВЕДИ ПОДРУГУ",
+            "notify:review": "⭐ ОТЗЫВ",
+            "notify:payment": "💳 ОПЛАТА",
+            "notify:transfer": "🔄 ПЕРЕНОС",
+            "notify:cancel": "❌ ОТМЕНА",
+            "notify:late": "⏰ ОПОЗДАНИЕ",
+            "notify:same_day": "📅 ЗАПИСЬ ДЕНЬ В ДЕНЬ",
+            "notify:question": "✍️ ВОПРОС",
+            "notify:subscription": "📦 АБОНЕМЕНТ",
         }
         if data in triggers:
             await notify_admin_button(update, context, triggers[data], kind="other")
@@ -663,7 +742,7 @@ async def universal_callback(update, context):
             try:
                 await context.bot.send_message(
                     chat_id=ADMIN_ID,
-                    text=f"⚠️ Ошибка обработки callback\n\n🔘 {data}\n❌ {err_text}"
+                    text=f"⚠️ Ошибка обработки callback\n\n🔘 {data}\n❌ {err_text}",
                 )
             except Exception:
                 pass
@@ -673,24 +752,29 @@ async def universal_callback(update, context):
 # 1. ЗАПИСЬ
 # ==============================================
 
+
 async def show_booking(update, context):
     query = update.callback_query
     rows = [
-        [InlineKeyboardButton(
-            "📋 Выбрать услугу — знаю, что хочу",
-            callback_data="book:start_services",
-        )],
-        [InlineKeyboardButton(
-            "👩 Выбрать мастера — есть предпочтения",
-            callback_data="slot:start",
-        )],
+        [
+            InlineKeyboardButton(
+                "📋 Выбрать услугу — знаю, что хочу",
+                callback_data="book:start_services",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "👩 Выбрать мастера — есть предпочтения",
+                callback_data="slot:start",
+            )
+        ],
     ]
     rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
     await safe_edit(
-        query, context,
-        hp("📅 Хочу записаться",
-           "📅 Хочу записаться\n\nКак вам удобнее выбрать?"),
-        kb(*rows)
+        query,
+        context,
+        hp("📅 Хочу записаться", "📅 Хочу записаться\n\nКак вам удобнее выбрать?"),
+        kb(*rows),
     )
 
 
@@ -707,9 +791,10 @@ async def booking_callback(update, context):
         rows.append([InlineKeyboardButton("◀️ Назад", callback_data="main:booking")])
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await safe_edit(
-            query, context,
+            query,
+            context,
             hp("📅 Хочу записаться", "📅 Выберите тип услуги:"),
-            kb(*rows)
+            kb(*rows),
         )
         return
 
@@ -727,8 +812,9 @@ async def booking_callback(update, context):
         rows = []
         if "sub" in cat:
             for sub in cat["sub"]:
-                rows.append([InlineKeyboardButton(sub["title"],
-                                                   callback_data=f"sub:{code}:{sub['code']}")])
+                rows.append(
+                    [InlineKeyboardButton(sub["title"], callback_data=f"sub:{code}:{sub['code']}")]
+                )
         if "services" in cat:
             for i, s in enumerate(cat["services"]):
                 if s.get("virtual"):
@@ -737,21 +823,28 @@ async def booking_callback(update, context):
                         continue
                     rows.append([InlineKeyboardButton(f"🤝 {s['name']}", callback_data=cb)])
                 else:
-                    rows.append([InlineKeyboardButton(f"{s['name']} — {s['price']}",
-                                                       callback_data=f"srv:{code}:{i}")])
+                    rows.append(
+                        [
+                            InlineKeyboardButton(
+                                f"{s['name']} — {s['price']}",
+                                callback_data=f"srv:{code}:{i}",
+                            )
+                        ]
+                    )
 
         if code in PREP_SECTIONS:
-            rows.append([InlineKeyboardButton("📚 Как подготовиться",
-                                                callback_data=f"prep:{code}")])
+            rows.append(
+                [InlineKeyboardButton("📚 Как подготовиться", callback_data=f"prep:{code}")]
+            )
         rows.append([InlineKeyboardButton("◀️ К категориям", callback_data="book:start_services")])
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
         hint = "Выберите раздел:" if "sub" in cat else "Выберите услугу:"
         await safe_edit(
-            query, context,
-            hp(f"📅 Хочу записаться → {cat['title']}",
-               f"{cat['title']}\n\n{hint}"),
-            kb(*rows)
+            query,
+            context,
+            hp(f"📅 Хочу записаться → {cat['title']}", f"{cat['title']}\n\n{hint}"),
+            kb(*rows),
         )
         return
 
@@ -767,20 +860,32 @@ async def booking_callback(update, context):
         rows = []
         if "sub" in sub:
             for s2 in sub["sub"]:
-                rows.append([InlineKeyboardButton(
-                    s2["title"],
-                    callback_data=f"sub2:{parent_code}:{sub_code}:{s2['code']}"
-                )])
+                rows.append(
+                    [
+                        InlineKeyboardButton(
+                            s2["title"],
+                            callback_data=f"sub2:{parent_code}:{sub_code}:{s2['code']}",
+                        )
+                    ]
+                )
         if "services" in sub:
             for i, s in enumerate(sub["services"]):
-                rows.append([InlineKeyboardButton(f"{s['name']} — {s['price']}",
-                                                   callback_data=f"srv2:{parent_code}:{sub_code}:{i}")])
+                rows.append(
+                    [
+                        InlineKeyboardButton(
+                            f"{s['name']} — {s['price']}",
+                            callback_data=f"srv2:{parent_code}:{sub_code}:{i}",
+                        )
+                    ]
+                )
 
         if parent_code in PREP_SECTIONS:
-            rows.append([InlineKeyboardButton("📚 Как подготовиться",
-                                                callback_data=f"prep:{parent_code}")])
-        rows.append([InlineKeyboardButton(f"◀️ К {parent['title']}",
-                                            callback_data=f"book:{parent_code}")])
+            rows.append(
+                [InlineKeyboardButton("📚 Как подготовиться", callback_data=f"prep:{parent_code}")]
+            )
+        rows.append(
+            [InlineKeyboardButton(f"◀️ К {parent['title']}", callback_data=f"book:{parent_code}")]
+        )
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
         header = f"{sub['title']}\n\n"
@@ -789,9 +894,10 @@ async def booking_callback(update, context):
         header += "Выберите:" if "sub" in sub else "Выберите услугу:"
 
         await safe_edit(
-            query, context,
+            query,
+            context,
             hp(f"📅 Хочу записаться → {parent['title']} → {sub['title']}", header),
-            kb(*rows)
+            kb(*rows),
         )
         return
 
@@ -807,14 +913,26 @@ async def booking_callback(update, context):
 
         rows = []
         for i, s in enumerate(sub2.get("services", [])):
-            rows.append([InlineKeyboardButton(f"{s['name']} — {s['price']}",
-                                                callback_data=f"srv3:{parent_code}:{sub_code}:{sub2_code}:{i}")])
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        f"{s['name']} — {s['price']}",
+                        callback_data=f"srv3:{parent_code}:{sub_code}:{sub2_code}:{i}",
+                    )
+                ]
+            )
 
         if parent_code in PREP_SECTIONS:
-            rows.append([InlineKeyboardButton("📚 Как подготовиться",
-                                                callback_data=f"prep:{parent_code}")])
-        rows.append([InlineKeyboardButton(f"◀️ К {sub['title']}",
-                                            callback_data=f"sub:{parent_code}:{sub_code}")])
+            rows.append(
+                [InlineKeyboardButton("📚 Как подготовиться", callback_data=f"prep:{parent_code}")]
+            )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    f"◀️ К {sub['title']}", callback_data=f"sub:{parent_code}:{sub_code}"
+                )
+            ]
+        )
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
         header = f"{sub2['title']}\n\n"
@@ -823,9 +941,10 @@ async def booking_callback(update, context):
         header += "Выберите:"
 
         await safe_edit(
-            query, context,
+            query,
+            context,
             hp(f"📅 Хочу записаться → {parent['title']} → {sub2['title']}", header),
-            kb(*rows)
+            kb(*rows),
         )
         return
 
@@ -839,12 +958,14 @@ async def booking_callback(update, context):
         stats_store.bump("funnel.service")
         stats_store.save()
         await show_service_result(
-            query, context, s,
+            query,
+            context,
+            s,
             service_callback=data,
             back_callback=f"book:{code}",
             back_title="категориям",
             parent_code=code,
-            breadcrumb=f"📅 Хочу записаться → {BOOKING[code]['title']}"
+            breadcrumb=f"📅 Хочу записаться → {BOOKING[code]['title']}",
         )
         return
 
@@ -860,12 +981,14 @@ async def booking_callback(update, context):
         stats_store.bump("funnel.service")
         stats_store.save()
         await show_service_result(
-            query, context, s,
+            query,
+            context,
+            s,
             service_callback=data,
             back_callback=f"sub:{parent_code}:{sub_code}",
             back_title=sub["title"],
             parent_code=parent_code,
-            breadcrumb=f"📅 Хочу записаться → {parent['title']} → {sub['title']}"
+            breadcrumb=f"📅 Хочу записаться → {parent['title']} → {sub['title']}",
         )
         return
 
@@ -874,7 +997,12 @@ async def booking_callback(update, context):
         if len(parts) < 5:
             await safe_edit(query, context, "⚠️ Некорректный callback.")
             return
-        parent_code, sub_code, sub2_code, idx = parts[1], parts[2], parts[3], int(parts[4])
+        parent_code, sub_code, sub2_code, idx = (
+            parts[1],
+            parts[2],
+            parts[3],
+            int(parts[4]),
+        )
         parent = BOOKING[parent_code]
         sub = next(s for s in parent["sub"] if s["code"] == sub_code)
         sub2 = next(s for s in sub["sub"] if s["code"] == sub2_code)
@@ -882,18 +1010,28 @@ async def booking_callback(update, context):
         stats_store.bump("funnel.service")
         stats_store.save()
         await show_service_result(
-            query, context, s,
+            query,
+            context,
+            s,
             service_callback=data,
             back_callback=f"sub2:{parent_code}:{sub_code}:{sub2_code}",
             back_title=sub2["title"],
             parent_code=parent_code,
-            breadcrumb=f"📅 Хочу записаться → {parent['title']} → {sub2['title']}"
+            breadcrumb=f"📅 Хочу записаться → {parent['title']} → {sub2['title']}",
         )
         return
 
 
-async def show_service_result(query, context, service, service_callback,
-                              back_callback, back_title, parent_code, breadcrumb):
+async def show_service_result(
+    query,
+    context,
+    service,
+    service_callback,
+    back_callback,
+    back_title,
+    parent_code,
+    breadcrumb,
+):
     sid = service_id_from_url(service.get("url", ""))
 
     prep_cb = None
@@ -918,12 +1056,14 @@ async def show_service_result(query, context, service, service_callback,
         )
         msrv_cb = f"slot:msrv:{sid}:{service_callback}"
         if len(msrv_cb.encode("utf-8")) <= MAX_CALLBACK_LEN:
-            keyboard.append([InlineKeyboardButton("👩 Выбрать мастера и время",
-                                                   callback_data=msrv_cb)])
+            keyboard.append(
+                [InlineKeyboardButton("👩 Выбрать мастера и время", callback_data=msrv_cb)]
+            )
         cart_cb = f"slot:cart_add:{sid}"
         if len(cart_cb.encode("utf-8")) <= MAX_CALLBACK_LEN:
-            keyboard.append([InlineKeyboardButton("➕ Добавить услугу в список",
-                                                   callback_data=cart_cb)])
+            keyboard.append(
+                [InlineKeyboardButton("➕ Добавить услугу в список", callback_data=cart_cb)]
+            )
     else:
         text = (
             f"✅ {service['name']} — {service['price']}\n\n"
@@ -932,14 +1072,11 @@ async def show_service_result(query, context, service, service_callback,
         keyboard.append([InlineKeyboardButton("💬 Написать администратору", url=URL_QUESTION)])
 
     if abon_cb:
-        keyboard.append([InlineKeyboardButton("📦 Узнать про абонемент",
-                                                callback_data=abon_cb)])
+        keyboard.append([InlineKeyboardButton("📦 Узнать про абонемент", callback_data=abon_cb)])
     if prep_cb:
-        keyboard.append([InlineKeyboardButton("📚 Как подготовиться",
-                                                callback_data=prep_cb)])
+        keyboard.append([InlineKeyboardButton("📚 Как подготовиться", callback_data=prep_cb)])
 
-    keyboard.append([InlineKeyboardButton(f"◀️ К {back_title}",
-                                            callback_data=back_callback)])
+    keyboard.append([InlineKeyboardButton(f"◀️ К {back_title}", callback_data=back_callback)])
     keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
     await safe_edit(query, context, hp(breadcrumb, text), kb(*keyboard))
@@ -948,6 +1085,7 @@ async def show_service_result(query, context, service, service_callback,
 # ==============================================
 # АБОНЕМЕНТ
 # ==============================================
+
 
 async def show_subscription_calc(update, context):
     query = update.callback_query
@@ -984,20 +1122,21 @@ async def show_subscription_calc(update, context):
     short_name = service["name"].split(" (")[0].lower()
 
     keyboard = [
-        [InlineKeyboardButton("💬 Хочу купить 5 процедур",
-                              callback_data=f"buy:5:{service_callback}")],
-        [InlineKeyboardButton("💬 Хочу купить 10 процедур",
-                              callback_data=f"buy:10:{service_callback}")],
-        [InlineKeyboardButton(f"◀️ Вернуться к {short_name}",
-                              callback_data=service_callback)],
+        [
+            InlineKeyboardButton(
+                "💬 Хочу купить 5 процедур", callback_data=f"buy:5:{service_callback}"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "💬 Хочу купить 10 процедур", callback_data=f"buy:10:{service_callback}"
+            )
+        ],
+        [InlineKeyboardButton(f"◀️ Вернуться к {short_name}", callback_data=service_callback)],
         [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
 
-    await safe_edit(
-        query, context,
-        hp("📅 Хочу записаться → Абонемент", text),
-        kb(*keyboard)
-    )
+    await safe_edit(query, context, hp("📅 Хочу записаться → Абонемент", text), kb(*keyboard))
 
 
 async def process_buy_subscription(update, context):
@@ -1043,21 +1182,26 @@ async def process_buy_subscription(update, context):
 
     keyboard = [
         [InlineKeyboardButton("💬 Отправить администратору", url=buy_url)],
-        [InlineKeyboardButton("◀️ Вернуться к абонементу",
-                              callback_data=f"sub_calc:{service_callback}")],
+        [
+            InlineKeyboardButton(
+                "◀️ Вернуться к абонементу", callback_data=f"sub_calc:{service_callback}"
+            )
+        ],
         [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
 
     await safe_edit(
-        query, context,
+        query,
+        context,
         hp("📅 Хочу записаться → Абонемент → Покупка", text),
-        kb(*keyboard)
+        kb(*keyboard),
     )
 
 
 # ==============================================
 # 2. ПОДГОТОВКА
 # ==============================================
+
 
 async def show_prep_menu(update, context):
     query = update.callback_query
@@ -1068,10 +1212,13 @@ async def show_prep_menu(update, context):
         [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
-        query, context,
-        hp("📚 Подготовка к эпиляции",
-           "📚 Подготовка к эпиляции\n\nВыберите тип эпиляции:"),
-        kb(*keyboard)
+        query,
+        context,
+        hp(
+            "📚 Подготовка к эпиляции",
+            "📚 Подготовка к эпиляции\n\nВыберите тип эпиляции:",
+        ),
+        kb(*keyboard),
     )
 
 
@@ -1092,41 +1239,34 @@ async def prep_callback(update, context):
 
     text = PREP_TEXTS.get(code, "Информация недоступна.")
     titles = {
-        "epilation":  "электроэпиляции",
-        "laser":      "лазерной эпиляции",
+        "epilation": "электроэпиляции",
+        "laser": "лазерной эпиляции",
         "depilation": "депиляции",
     }
     after_title = titles.get(code, "процедуры")
 
     keyboard = []
     if from_service and back_to_service:
-        keyboard.append([InlineKeyboardButton(
-            "↩️ Вернуться к записи",
-            callback_data=back_to_service
-        )])
+        keyboard.append(
+            [InlineKeyboardButton("↩️ Вернуться к записи", callback_data=back_to_service)]
+        )
 
     if from_service and back_to_service:
         after_cb = f"after_srv:{code}:{back_to_service}"
     else:
         after_cb = f"after:{code}"
 
-    keyboard.append([InlineKeyboardButton(
-        f"💆 Уход после {after_title}",
-        callback_data=after_cb
-    )])
+    keyboard.append([InlineKeyboardButton(f"💆 Уход после {after_title}", callback_data=after_cb)])
     keyboard.append([InlineKeyboardButton("◀️ К подготовке", callback_data="main:prep")])
     keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
-    await safe_edit(
-        query, context,
-        hp(f"📚 Подготовка → {after_title}", text),
-        kb(*keyboard)
-    )
+    await safe_edit(query, context, hp(f"📚 Подготовка → {after_title}", text), kb(*keyboard))
 
 
 # ==============================================
 # 3. УХОД
 # ==============================================
+
 
 async def show_after_menu(update, context):
     query = update.callback_query
@@ -1137,10 +1277,10 @@ async def show_after_menu(update, context):
         [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
-        query, context,
-        hp("💆 Уход после эпиляции",
-           "💆 Уход после эпиляции\n\nВыберите тип эпиляции:"),
-        kb(*keyboard)
+        query,
+        context,
+        hp("💆 Уход после эпиляции", "💆 Уход после эпиляции\n\nВыберите тип эпиляции:"),
+        kb(*keyboard),
     )
 
 
@@ -1161,41 +1301,34 @@ async def after_callback(update, context):
 
     text = AFTER_TEXTS.get(code, "Информация недоступна.")
     titles = {
-        "epilation":  "электроэпиляции",
-        "laser":      "лазерной эпиляции",
+        "epilation": "электроэпиляции",
+        "laser": "лазерной эпиляции",
         "depilation": "депиляции",
     }
     prep_title = titles.get(code, "процедуры")
 
     keyboard = []
     if from_service and back_to_service:
-        keyboard.append([InlineKeyboardButton(
-            "↩️ Вернуться к записи",
-            callback_data=back_to_service
-        )])
+        keyboard.append(
+            [InlineKeyboardButton("↩️ Вернуться к записи", callback_data=back_to_service)]
+        )
 
     if from_service and back_to_service:
         prep_cb = f"prep_srv:{code}:{back_to_service}"
     else:
         prep_cb = f"prep:{code}"
 
-    keyboard.append([InlineKeyboardButton(
-        f"📚 Подготовка к {prep_title}",
-        callback_data=prep_cb
-    )])
+    keyboard.append([InlineKeyboardButton(f"📚 Подготовка к {prep_title}", callback_data=prep_cb)])
     keyboard.append([InlineKeyboardButton("◀️ К уходу", callback_data="main:after")])
     keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
-    await safe_edit(
-        query, context,
-        hp(f"💆 Уход → {prep_title}", text),
-        kb(*keyboard)
-    )
+    await safe_edit(query, context, hp(f"💆 Уход → {prep_title}", text), kb(*keyboard))
 
 
 # ==============================================
 # 4. ПРАЙС-ЛИСТ
 # ==============================================
+
 
 async def show_price_menu(update, context):
     query = update.callback_query
@@ -1208,9 +1341,10 @@ async def show_price_menu(update, context):
         [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
-        query, context,
+        query,
+        context,
         hp("📋 Прайс-лист", "📋 Прайс-лист MintGlow\n\nВыберите раздел:"),
-        kb(*keyboard)
+        kb(*keyboard),
     )
 
 
@@ -1222,23 +1356,23 @@ async def price_callback(update, context):
 
     keyboard = [[InlineKeyboardButton("📅 Записаться", callback_data="main:booking")]]
     if code in PREP_SECTIONS:
-        keyboard.append([InlineKeyboardButton("📚 Как подготовиться", callback_data=f"prep:{code}")])
+        keyboard.append(
+            [InlineKeyboardButton("📚 Как подготовиться", callback_data=f"prep:{code}")]
+        )
     if code in ABONEMENT_SECTIONS:
-        keyboard.append([InlineKeyboardButton("📦 Узнать про абонемент",
-                                              callback_data="promo:subscriptions")])
+        keyboard.append(
+            [InlineKeyboardButton("📦 Узнать про абонемент", callback_data="promo:subscriptions")]
+        )
     keyboard.append([InlineKeyboardButton("◀️ К прайс-листу", callback_data="main:price")])
     keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
 
-    await safe_edit(
-        query, context,
-        hp(f"📋 Прайс-лист → {code}", text),
-        kb(*keyboard)
-    )
+    await safe_edit(query, context, hp(f"📋 Прайс-лист → {code}", text), kb(*keyboard))
 
 
 # ==============================================
 # 5. АКЦИИ
 # ==============================================
+
 
 async def show_promo_menu(update, context):
     query = update.callback_query
@@ -1253,10 +1387,13 @@ async def show_promo_menu(update, context):
         [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
-        query, context,
-        hp("🎁 Акции и бонусы",
-           "🎁 Акции и бонусы\n\n💡 Не нашли нужное? Нажмите «✍️ Задать вопрос»."),
-        kb(*keyboard)
+        query,
+        context,
+        hp(
+            "🎁 Акции и бонусы",
+            "🎁 Акции и бонусы\n\n💡 Не нашли нужное? Нажмите «✍️ Задать вопрос».",
+        ),
+        kb(*keyboard),
     )
 
 
@@ -1267,10 +1404,14 @@ async def promo_callback(update, context):
 
     if code == "review":
         keyboard = [
-            [InlineKeyboardButton("Яндекс Карты", url=URL_REVIEW_YANDEX),
-             InlineKeyboardButton("2ГИС", url=URL_REVIEW_2GIS)],
-            [InlineKeyboardButton("Zoon", url=URL_REVIEW_Zoon),
-             InlineKeyboardButton("Google", url=URL_REVIEW_GOOGLE)],
+            [
+                InlineKeyboardButton("Яндекс Карты", url=URL_REVIEW_YANDEX),
+                InlineKeyboardButton("2ГИС", url=URL_REVIEW_2GIS),
+            ],
+            [
+                InlineKeyboardButton("Zoon", url=URL_REVIEW_Zoon),
+                InlineKeyboardButton("Google", url=URL_REVIEW_GOOGLE),
+            ],
             [InlineKeyboardButton("Stilistic", url=URL_REVIEW_STILISTIC)],
             [InlineKeyboardButton("💬 Сообщить об отзыве", url=URL_REVIEW)],
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
@@ -1328,21 +1469,23 @@ async def promo_callback(update, context):
 # 6. О СТУДИИ
 # ==============================================
 
+
 async def show_about_menu(update, context):
     query = update.callback_query
     keyboard = [
-        [InlineKeyboardButton("👩‍🎨 Наши мастера",            callback_data="about:masters")],
-        [InlineKeyboardButton("📍 Как добраться",            callback_data="about:route")],
-        [InlineKeyboardButton("⭐ Оставить отзыв",           callback_data="about:review")],
-        [InlineKeyboardButton("📢 Мы в соцсетях",            callback_data="about:social")],
+        [InlineKeyboardButton("👩‍🎨 Наши мастера", callback_data="about:masters")],
+        [InlineKeyboardButton("📍 Как добраться", callback_data="about:route")],
+        [InlineKeyboardButton("⭐ Оставить отзыв", callback_data="about:review")],
+        [InlineKeyboardButton("📢 Мы в соцсетях", callback_data="about:social")],
         [InlineKeyboardButton("❓ Ответы про запись и оплату", callback_data="about:faq")],
-        [InlineKeyboardButton("📖 Отзывы клиентов",          callback_data="about:client_reviews")],
-        [InlineKeyboardButton("🏠 Главное меню",                 callback_data="main:menu")],
+        [InlineKeyboardButton("📖 Отзывы клиентов", callback_data="about:client_reviews")],
+        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
-        query, context,
+        query,
+        context,
         hp("ℹ️ О студии", "ℹ️ О студии\n\nВыберите раздел:"),
-        kb(*keyboard)
+        kb(*keyboard),
     )
 
 
@@ -1354,14 +1497,15 @@ async def about_callback(update, context):
         keyboard = []
         for code, m in MASTERS.items():
             keyboard.append([InlineKeyboardButton(m["title"], callback_data=f"master:{code}")])
-        keyboard.append([InlineKeyboardButton("◀️ К разделу «О студии»",
-                                              callback_data="main:about")])
+        keyboard.append(
+            [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")]
+        )
         keyboard.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await safe_edit(
-            query, context,
-            hp("ℹ️ О студии → Наши мастера",
-               "👩‍🎨 Наши мастера\n\nВыберите мастера:"),
-            kb(*keyboard)
+            query,
+            context,
+            hp("ℹ️ О студии → Наши мастера", "👩‍🎨 Наши мастера\n\nВыберите мастера:"),
+            kb(*keyboard),
         )
         return
 
@@ -1373,7 +1517,12 @@ async def about_callback(update, context):
             [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")],
             [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
-        await safe_edit(query, context, hp("ℹ️ О студии → Как добраться", ADDRESS_TEXT), kb(*keyboard))
+        await safe_edit(
+            query,
+            context,
+            hp("ℹ️ О студии → Как добраться", ADDRESS_TEXT),
+            kb(*keyboard),
+        )
         return
 
     if data == "review":
@@ -1386,10 +1535,14 @@ async def about_callback(update, context):
             "и отправьте скриншот, чтобы администратор начислил бонусы."
         )
         keyboard = [
-            [InlineKeyboardButton("Яндекс Карты", url=URL_REVIEW_YANDEX),
-             InlineKeyboardButton("2ГИС", url=URL_REVIEW_2GIS)],
-            [InlineKeyboardButton("Zoon", url=URL_REVIEW_Zoon),
-             InlineKeyboardButton("Google", url=URL_REVIEW_GOOGLE)],
+            [
+                InlineKeyboardButton("Яндекс Карты", url=URL_REVIEW_YANDEX),
+                InlineKeyboardButton("2ГИС", url=URL_REVIEW_2GIS),
+            ],
+            [
+                InlineKeyboardButton("Zoon", url=URL_REVIEW_Zoon),
+                InlineKeyboardButton("Google", url=URL_REVIEW_GOOGLE),
+            ],
             [InlineKeyboardButton("Stilistic", url=URL_REVIEW_STILISTIC)],
             [InlineKeyboardButton("💬 Сообщить об отзыве", url=URL_REVIEW)],
             [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")],
@@ -1418,25 +1571,35 @@ async def about_callback(update, context):
     if data == "faq":
         keyboard = [
             [InlineKeyboardButton("Как можно оплатить?", callback_data="faq:pay")],
-            [InlineKeyboardButton("Как отменить или перенести запись?", callback_data="faq:cancel")],
+            [
+                InlineKeyboardButton(
+                    "Как отменить или перенести запись?", callback_data="faq:cancel"
+                )
+            ],
             [InlineKeyboardButton("Что делать, если опаздываю?", callback_data="faq:late")],
-            [InlineKeyboardButton("Можно ли записаться день в день?", callback_data="faq:same_day")],
+            [
+                InlineKeyboardButton(
+                    "Можно ли записаться день в день?", callback_data="faq:same_day"
+                )
+            ],
             [InlineKeyboardButton("Как связаться с администратором?", callback_data="faq:contact")],
             [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")],
             [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await safe_edit(
-            query, context,
-            hp("ℹ️ О студии → Ответы про запись и оплату",
-               "❓ Ответы про запись и оплату\n\nВыберите вопрос:"),
-            kb(*keyboard)
+            query,
+            context,
+            hp(
+                "ℹ️ О студии → Ответы про запись и оплату",
+                "❓ Ответы про запись и оплату\n\nВыберите вопрос:",
+            ),
+            kb(*keyboard),
         )
         return
 
     if data == "client_reviews":
         text = (
-            "📖 Отзывы клиентов\n\n"
-            "Читайте реальные отзывы о студии MintGlow на Яндекс.Картах."
+            "📖 Отзывы клиентов\n\n" "Читайте реальные отзывы о студии MintGlow на Яндекс.Картах."
         )
         keyboard = [
             [InlineKeyboardButton("📖 Читать отзывы", url=URL_CLIENT_REVIEWS)],
@@ -1461,15 +1624,17 @@ async def master_callback(update, context):
         [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
-        query, context,
+        query,
+        context,
         hp(f"ℹ️ О студии → Мастера → {m['title']}", m["card"]),
-        kb(*keyboard)
+        kb(*keyboard),
     )
 
 
 # ==============================================
 # FAQ
 # ==============================================
+
 
 async def faq_callback(update, context):
     query = update.callback_query
@@ -1528,6 +1693,7 @@ async def faq_callback(update, context):
 # 7. ЗАДАТЬ ВОПРОС
 # ==============================================
 
+
 async def show_ask(update, context):
     query = update.callback_query
     text = (
@@ -1544,6 +1710,7 @@ async def show_ask(update, context):
 # ==============================================
 # ОБРАБОТКА ТЕКСТА
 # ==============================================
+
 
 async def handle_message(update, context):
     user_text = update.message.text or ""
@@ -1562,20 +1729,19 @@ async def handle_message(update, context):
                 r"[^\W\d_]+(?:[ '-][^\W\d_]+)*",
                 name,
                 flags=re.UNICODE,
-            ) is not None
+            )
+            is not None
         )
         if not valid_name:
             await update.message.reply_text(
-                "Пожалуйста, укажите имя и фамилию буквами. "
-                "Например: Анна Иванова."
+                "Пожалуйста, укажите имя и фамилию буквами. " "Например: Анна Иванова."
             )
             return
 
         context.user_data["client_name"] = name
         context.user_data["awaiting"] = "client_phone"
         await update.message.reply_text(
-            "📞 Укажите номер телефона для связи:\n"
-            "Например: +7 999 123-45-67"
+            "📞 Укажите номер телефона для связи:\n" "Например: +7 999 123-45-67"
         )
         return
 
@@ -1598,6 +1764,7 @@ async def handle_message(update, context):
         context.user_data["client_phone"] = phone
         context.user_data["awaiting"] = None
         from slot_finder import _process_pending_bookings
+
         await _process_pending_bookings(update, context, admin_id=ADMIN_ID)
         return
 
@@ -1607,13 +1774,13 @@ async def handle_message(update, context):
         stats_store.bump("funnel.booking_choice")
         stats_store.save()
         rows = [
-            [InlineKeyboardButton("📋 Выбрать услугу",  callback_data="book:start_services")],
+            [InlineKeyboardButton("📋 Выбрать услугу", callback_data="book:start_services")],
             [InlineKeyboardButton("👩 Выбрать мастера", callback_data="slot:start")],
         ]
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await update.message.reply_text(
             hp("📅 Хочу записаться", "📅 Хочу записаться\n\nКак вам удобнее выбрать?"),
-            reply_markup=kb(*rows)
+            reply_markup=kb(*rows),
         )
         return
 
@@ -1626,7 +1793,7 @@ async def handle_message(update, context):
         ]
         await update.message.reply_text(
             hp("📚 Подготовка к эпиляции", "📚 Подготовка к эпиляции\n\nВыберите тип:"),
-            reply_markup=kb(*keyboard)
+            reply_markup=kb(*keyboard),
         )
         return
 
@@ -1639,7 +1806,7 @@ async def handle_message(update, context):
         ]
         await update.message.reply_text(
             hp("💆 Уход после эпиляции", "💆 Уход после эпиляции\n\nВыберите тип:"),
-            reply_markup=kb(*keyboard)
+            reply_markup=kb(*keyboard),
         )
         return
 
@@ -1656,7 +1823,7 @@ async def handle_message(update, context):
         ]
         await update.message.reply_text(
             hp("🎁 Акции и бонусы", "🎁 Акции и бонусы\n\nВыберите раздел:"),
-            reply_markup=kb(*keyboard)
+            reply_markup=kb(*keyboard),
         )
         return
 
@@ -1671,7 +1838,7 @@ async def handle_message(update, context):
         ]
         await update.message.reply_text(
             hp("📋 Прайс-лист", "📋 Прайс-лист MintGlow\n\nВыберите раздел:"),
-            reply_markup=kb(*keyboard)
+            reply_markup=kb(*keyboard),
         )
         return
 
@@ -1684,10 +1851,7 @@ async def handle_message(update, context):
             "Если срочно — напишите напрямую:"
         )
     else:
-        text = (
-            "✍️ Ваш вопрос будет передан администратору.\n\n"
-            "Если срочно — напишите напрямую:"
-        )
+        text = "✍️ Ваш вопрос будет передан администратору.\n\n" "Если срочно — напишите напрямую:"
 
     keyboard = [
         [InlineKeyboardButton("💬 Написать администратору", url=URL_QUESTION)],
@@ -1699,6 +1863,7 @@ async def handle_message(update, context):
 # ==============================================
 # ЗАПУСК
 # ==============================================
+
 
 async def _on_shutdown(application):
     try:
@@ -1720,12 +1885,7 @@ def run_bot():
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
-    app = (
-        Application.builder()
-        .token(TELEGRAM_TOKEN)
-        .post_stop(_on_shutdown)
-        .build()
-    )
+    app = Application.builder().token(TELEGRAM_TOKEN).post_stop(_on_shutdown).build()
 
     if app.job_queue is not None:
         try:
@@ -1740,8 +1900,10 @@ def run_bot():
         except Exception:
             log.exception("Не удалось запустить healthcheck-job")
     else:
-        log.warning("job_queue недоступен — проверьте requirements.txt "
-                    "(нужен python-telegram-bot[job-queue])")
+        log.warning(
+            "job_queue недоступен — проверьте requirements.txt "
+            "(нужен python-telegram-bot[job-queue])"
+        )
 
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("cancel", cancel_command))
@@ -1752,8 +1914,7 @@ def run_bot():
     app.add_handler(CallbackQueryHandler(universal_callback))
 
     async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-        log.error("Необработанная ошибка при обработке обновления",
-                  exc_info=context.error)
+        log.error("Необработанная ошибка при обработке обновления", exc_info=context.error)
 
     app.add_error_handler(error_handler)
 

@@ -12,6 +12,7 @@ stats_store.bump("funnel.master_menu")
 stats_store.save()
 """
     import os
+
     env = os.environ.copy()
     env["STATS_FILE"] = str(stats_file)
 
@@ -38,6 +39,7 @@ stats_store.bump("clicks", 2)
 stats_store.save()
 """
     import os
+
     env = os.environ.copy()
     env["STATS_FILE"] = str(stats_file)
 

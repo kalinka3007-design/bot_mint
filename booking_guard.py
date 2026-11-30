@@ -8,7 +8,6 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-
 _schema_lock = threading.Lock()
 _schema_ready = False
 
@@ -30,9 +29,7 @@ CREATE TABLE IF NOT EXISTS booking_attempts (
 def _connect():
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
-        raise RuntimeError(
-            "Не задан DATABASE_URL. Бронирование остановлено для безопасности."
-        )
+        raise RuntimeError("Не задан DATABASE_URL. Бронирование остановлено для безопасности.")
 
     # Отключаем подготовленные запросы для совместимости с Neon Pooler.
     return psycopg.connect(
@@ -129,9 +126,7 @@ def finish_attempt(
         ).fetchone()
 
     if row is None:
-        raise RuntimeError(
-            "Попытка не найдена или уже завершена; статус не изменён"
-        )
+        raise RuntimeError("Попытка не найдена или уже завершена; статус не изменён")
 
 
 def get_attempt(attempt_id: str) -> dict[str, Any] | None:
@@ -162,4 +157,4 @@ def get_attempt(attempt_id: str) -> dict[str, Any] | None:
             "created_at",
             "finished_at",
         )
-        return dict(zip(columns, row))
+        return dict(zip(columns, row, strict=False))

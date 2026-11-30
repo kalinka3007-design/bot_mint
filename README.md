@@ -57,4 +57,3 @@ cp .env.example .env
 
 # 5. Запуск
 python app.py
-

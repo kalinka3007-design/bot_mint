@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+
 from telegram import InlineKeyboardMarkup
 
 MAX_MSG_LEN = 4000

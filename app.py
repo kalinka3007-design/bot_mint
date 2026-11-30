@@ -21,12 +21,12 @@ from bot import run_bot
 app = Flask(__name__)
 
 
-@app.route('/')
+@app.route("/")
 def home():
     return "MintGlow bot is running!"
 
 
-@app.route('/health')
+@app.route("/health")
 def health():
     # Этот эндпоинт пингуется внешним монитором (UptimeRobot и т.п.),
     # чтобы Render Free не усыплял сервис через 15 минут простоя.
