@@ -17,6 +17,8 @@ from itertools import combinations
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import httpx
+
 from booking_guard import get_active_locks
 from content import BOOKING
 from dikidi_client import DikidiClient
@@ -605,6 +607,66 @@ def _recheck_bookings(bookings: list[dict[str, Any]]) -> bool:
     return True
 
 
+def _notify_website_booking_admin(
+    bookings: list[dict[str, Any]],
+    client_name: str,
+    client_phone: str,
+) -> None:
+    """Отправляет администратору уведомление о записи с сайта."""
+
+    token = os.getenv("TELEGRAM_TOKEN", "").strip()
+    admin_chat_id = os.getenv("ADMIN_CHAT_ID", "").strip()
+
+    if not token or not admin_chat_id:
+        log.error("Уведомление с сайта не отправлено: отсутствуют настройки Telegram.")
+        return
+
+    lines = [
+        "🌐 НОВАЯ ЗАПИСЬ С САЙТА MINTGLOW",
+        "",
+        f"👤 Клиент: {client_name}",
+        f"📞 Телефон: {client_phone}",
+        "",
+    ]
+
+    for index, booking in enumerate(bookings, start=1):
+        if len(bookings) > 1:
+            lines.append(f"Запись {index}:")
+
+        try:
+            formatted_date = datetime.strptime(str(booking.get("date", "")), "%Y-%m-%d").strftime(
+                "%d.%m.%Y"
+            )
+        except ValueError:
+            formatted_date = str(booking.get("date", "не указана"))
+
+        lines.extend(
+            [
+                f"💆 Услуга: {booking.get('service_name', booking.get('service', 'не указана'))}",
+                f"👩‍💼 Мастер: {booking.get('master_name', booking.get('master', 'не указан'))}",
+                f"📅 Дата: {formatted_date}",
+                f"🕒 Время: {booking.get('time', 'не указано')}",
+                "",
+            ]
+        )
+
+    try:
+        response = httpx.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": admin_chat_id, "text": "\n".join(lines).strip()},
+            timeout=8.0,
+        )
+        response.raise_for_status()
+
+        if not response.json().get("ok"):
+            raise RuntimeError("Telegram API не подтвердил отправку")
+
+        log.info("Уведомление о записи с сайта отправлено администратору")
+
+    except Exception:
+        log.exception("Не удалось отправить уведомление о записи с сайта")
+
+
 def submit_website_booking(
     *,
     slot_token: str,
@@ -674,6 +736,11 @@ def submit_website_booking(
         and operation.total > 0
         and operation.success_count == operation.total
     ):
+        _notify_website_booking_admin(
+            bookings=bookings,
+            client_name=client_name,
+            client_phone=client_phone,
+        )
         return {
             "ok": True,
             "status": "confirmed",
