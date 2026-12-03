@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -11,10 +12,11 @@ from psycopg.types.json import Jsonb
 _schema_lock = threading.Lock()
 _schema_ready = False
 
+
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS booking_attempts (
     attempt_id TEXT PRIMARY KEY,
-    user_id BIGINT NOT NULL,
+    user_id BIGINT,
     phone_hash TEXT NOT NULL,
     payload JSONB NOT NULL,
     status TEXT NOT NULL
@@ -23,7 +25,40 @@ CREATE TABLE IF NOT EXISTS booking_attempts (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     finished_at TIMESTAMPTZ
 );
+
+ALTER TABLE booking_attempts
+    ALTER COLUMN user_id DROP NOT NULL;
+
+ALTER TABLE booking_attempts
+    ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'telegram';
+
+CREATE TABLE IF NOT EXISTS booking_slot_locks (
+    id BIGSERIAL PRIMARY KEY,
+    attempt_id TEXT NOT NULL
+        REFERENCES booking_attempts(attempt_id),
+    master_id TEXT NOT NULL,
+    booking_date DATE NOT NULL,
+    start_minute INTEGER NOT NULL,
+    end_minute INTEGER NOT NULL,
+    status TEXT NOT NULL
+        CHECK (status IN ('processing', 'confirmed', 'uncertain')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (start_minute >= 0),
+    CHECK (end_minute <= 1440),
+    CHECK (start_minute < end_minute)
+);
+
+CREATE INDEX IF NOT EXISTS idx_booking_slot_locks_lookup
+    ON booking_slot_locks (master_id, booking_date, status);
 """
+
+
+class SlotConflictError(RuntimeError):
+    """Выбранное время уже занято или заблокировано другой заявкой."""
+
+
+class InvalidBookingDurationError(ValueError):
+    """Не удалось получить точную допустимую длительность услуги."""
 
 
 def _connect():
@@ -31,7 +66,6 @@ def _connect():
     if not database_url:
         raise RuntimeError("Не задан DATABASE_URL. Бронирование остановлено для безопасности.")
 
-    # Отключаем подготовленные запросы для совместимости с Neon Pooler.
     return psycopg.connect(
         database_url,
         connect_timeout=10,
@@ -40,7 +74,7 @@ def _connect():
 
 
 def init_db() -> None:
-    """Создаёт таблицу журнала, если её ещё нет."""
+    """Создаёт и обновляет таблицы защитного журнала."""
     global _schema_ready
 
     if _schema_ready:
@@ -56,18 +90,147 @@ def init_db() -> None:
         _schema_ready = True
 
 
+def _build_lock_entries(
+    bookings: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    Готовит интервалы блокировки.
+
+    Для каждой записи обязательна точная длительность в минутах.
+    Если длительность отсутствует или некорректна, заявка отклоняется.
+    """
+    entries = []
+
+    for item in bookings:
+        master_id = str(item["master_id"])
+        booking_day = date.fromisoformat(str(item["date"]))
+        booking_time = datetime.strptime(str(item["time"]), "%H:%M").time()
+
+        start_minute = booking_time.hour * 60 + booking_time.minute
+        duration = item.get("duration_minutes")
+
+        if (
+            isinstance(duration, int)
+            and not isinstance(duration, bool)
+            and duration > 0
+            and duration <= 1440
+        ):
+            end_minute = start_minute + duration
+
+            if end_minute <= 1440:
+                entries.append(
+                    {
+                        "master_id": master_id,
+                        "booking_date": booking_day,
+                        "start_minute": start_minute,
+                        "end_minute": end_minute,
+                    }
+                )
+            else:
+                entries.append(
+                    {
+                        "master_id": master_id,
+                        "booking_date": booking_day,
+                        "start_minute": start_minute,
+                        "end_minute": 1440,
+                    }
+                )
+                entries.append(
+                    {
+                        "master_id": master_id,
+                        "booking_date": booking_day + timedelta(days=1),
+                        "start_minute": 0,
+                        "end_minute": end_minute - 1440,
+                    }
+                )
+        else:
+            raise InvalidBookingDurationError(
+                f"Не задана точная длительность услуги для мастера {master_id}. "
+                "Автоматическая запись остановлена."
+            )
+
+    return entries
+
+
+def _check_internal_overlaps(entries: list[dict[str, Any]]) -> None:
+    """Не разрешает пересекающиеся интервалы внутри одной заявки."""
+    for index, first in enumerate(entries):
+        for second in entries[index + 1 :]:
+            same_master = first["master_id"] == second["master_id"]
+            same_day = first["booking_date"] == second["booking_date"]
+
+            overlaps = (
+                first["start_minute"] < second["end_minute"]
+                and first["end_minute"] > second["start_minute"]
+            )
+
+            if same_master and same_day and overlaps:
+                raise SlotConflictError("В одной заявке обнаружены пересекающиеся интервалы.")
+
+
+def get_active_locks(
+    master_id: str,
+    booking_day: str,
+) -> list[dict[str, int]]:
+    """
+    Возвращает активные интервалы блокировки мастера на указанную дату.
+
+    Функция только читает Neon и не изменяет заявки или блокировки.
+    Время возвращается в минутах от начала суток.
+    """
+    master_id = str(master_id).strip()
+    if not master_id:
+        raise ValueError("Не задан ID мастера")
+
+    booking_date = date.fromisoformat(str(booking_day))
+
+    init_db()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT start_minute, end_minute
+            FROM booking_slot_locks
+            WHERE master_id = %s
+              AND booking_date = %s
+              AND status IN ('processing', 'confirmed', 'uncertain')
+            ORDER BY start_minute
+            """,
+            (master_id, booking_date),
+        ).fetchall()
+
+    return [
+        {
+            "start_minute": int(row[0]),
+            "end_minute": int(row[1]),
+        }
+        for row in rows
+    ]
+
+
 def create_attempt(
     attempt_id: str,
-    user_id: int,
+    user_id: int | None,
     bookings: list[dict[str, Any]],
     phone: str,
+    source: str = "telegram",
 ) -> bool:
     """
-    Атомарно регистрирует операцию.
-    True — операция новая; False — такой идентификатор уже существует.
+    Атомарно регистрирует заявку и блокирует все её интервалы.
+
+    True — заявка новая и интервалы успешно заблокированы.
+    False — такой идентификатор уже существует.
+
+    При конфликте времени выбрасывает SlotConflictError.
     """
     if not attempt_id:
         raise ValueError("Не задан идентификатор операции")
+
+    if source not in {"telegram", "website"}:
+        raise ValueError("Недопустимый источник записи")
+
+    if not bookings:
+        raise ValueError("В заявке нет записей")
 
     payload = {
         "bookings": [
@@ -76,28 +239,99 @@ def create_attempt(
                 "service_ids": sorted(str(x) for x in item["service_ids"]),
                 "date": str(item["date"]),
                 "time": str(item["time"]),
+                "duration_minutes": item.get("duration_minutes"),
             }
             for item in bookings
         ]
     }
 
-    phone_hash = hashlib.sha256(phone.encode("utf-8")).hexdigest()
+    lock_entries = _build_lock_entries(bookings)
+    _check_internal_overlaps(lock_entries)
+
+    phone_hash = hashlib.sha256(str(phone or "").encode("utf-8")).hexdigest()
 
     init_db()
 
     with _connect() as conn:
-        row = conn.execute(
+        inserted = conn.execute(
             """
             INSERT INTO booking_attempts
-                (attempt_id, user_id, phone_hash, payload, status)
-            VALUES (%s, %s, %s, %s, 'processing')
+                (attempt_id, user_id, phone_hash, payload, status, source)
+            VALUES (%s, %s, %s, %s, 'processing', %s)
             ON CONFLICT (attempt_id) DO NOTHING
             RETURNING attempt_id
             """,
-            (attempt_id, int(user_id), phone_hash, Jsonb(payload)),
+            (
+                attempt_id,
+                int(user_id) if user_id is not None else None,
+                phone_hash,
+                Jsonb(payload),
+                source,
+            ),
         ).fetchone()
 
-    return row is not None
+        if inserted is None:
+            return False
+
+        # Блокируем пары мастер + дата в стабильном порядке.
+        # Это не позволяет двум параллельным заявкам пройти проверку
+        # одного и того же мастера одновременно.
+        lock_keys = sorted({(entry["master_id"], entry["booking_date"]) for entry in lock_entries})
+
+        for master_id, booking_day in lock_keys:
+            lock_name = f"{master_id}:{booking_day.isoformat()}"
+            conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (lock_name,),
+            )
+
+        # Проверяем пересечение с уже зарегистрированными заявками.
+        for entry in lock_entries:
+            conflict = conn.execute(
+                """
+                SELECT attempt_id
+                FROM booking_slot_locks
+                WHERE master_id = %s
+                  AND booking_date = %s
+                  AND status IN ('processing', 'confirmed', 'uncertain')
+                  AND attempt_id <> %s
+                  AND start_minute < %s
+                  AND end_minute > %s
+                LIMIT 1
+                """,
+                (
+                    entry["master_id"],
+                    entry["booking_date"],
+                    attempt_id,
+                    entry["end_minute"],
+                    entry["start_minute"],
+                ),
+            ).fetchone()
+
+            if conflict is not None:
+                raise SlotConflictError("Это время уже заблокировано другой заявкой.")
+
+        # Сохраняем все блокировки в той же транзакции.
+        conn.executemany(
+            """
+            INSERT INTO booking_slot_locks
+                (attempt_id, master_id, booking_date,
+                 start_minute, end_minute, status)
+            VALUES (%s, %s, %s, %s, %s, 'processing')
+            """,
+            [
+                (
+                    attempt_id,
+                    entry["master_id"],
+                    entry["booking_date"],
+                    entry["start_minute"],
+                    entry["end_minute"],
+                )
+                for entry in lock_entries
+            ],
+        )
+
+    return True
 
 
 def finish_attempt(
@@ -105,7 +339,7 @@ def finish_attempt(
     status: str,
     results: list[dict[str, Any]],
 ) -> None:
-    """Завершает операцию. Повторное изменение статуса запрещено."""
+    """Обновляет статус заявки и всех её блокировок."""
     if status not in {"confirmed", "uncertain"}:
         raise ValueError("Недопустимый статус попытки")
 
@@ -125,19 +359,29 @@ def finish_attempt(
             (status, Jsonb(results), attempt_id),
         ).fetchone()
 
-    if row is None:
-        raise RuntimeError("Попытка не найдена или уже завершена; статус не изменён")
+        if row is None:
+            raise RuntimeError("Попытка не найдена или уже завершена; статус не изменён")
+
+        conn.execute(
+            """
+            UPDATE booking_slot_locks
+            SET status = %s
+            WHERE attempt_id = %s
+              AND status = 'processing'
+            """,
+            (status, attempt_id),
+        )
 
 
 def get_attempt(attempt_id: str) -> dict[str, Any] | None:
-    """Возвращает сохранённую операцию без раскрытия исходного телефона."""
+    """Возвращает заявку без раскрытия исходного телефона."""
     init_db()
 
     with _connect() as conn:
         row = conn.execute(
             """
             SELECT attempt_id, user_id, phone_hash, payload,
-                   status, results, created_at, finished_at
+                   status, results, created_at, finished_at, source
             FROM booking_attempts
             WHERE attempt_id = %s
             """,
@@ -156,5 +400,7 @@ def get_attempt(attempt_id: str) -> dict[str, Any] | None:
             "results",
             "created_at",
             "finished_at",
+            "source",
         )
+
         return dict(zip(columns, row, strict=False))

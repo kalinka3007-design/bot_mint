@@ -20,6 +20,7 @@ from telegram.ext import (
 )
 
 import stats_store
+from booking_service import close_booking_client
 from content import (
     ABONEMENT_SECTIONS,
     ADDRESS_TEXT,
@@ -71,7 +72,6 @@ from slot_finder import (
     _get_filterable_masters,
     _masters_for_service,
     _sort_masters,
-    close_direct_booking_client,
     dikidi,
     slot_callback,
 )
@@ -1873,10 +1873,10 @@ async def _on_shutdown(application):
         log.exception("Ошибка при закрытии DiKidi catalog client")
 
     try:
-        close_direct_booking_client()
-        log.info("DiKidi direct-booking client closed")
+        close_booking_client()
+        log.info("Shared DiKidi booking client closed")
     except Exception:
-        log.exception("Ошибка при закрытии DiKidi direct-booking client")
+        log.exception("Ошибка при закрытии общего клиента бронирования")
 
 
 def run_bot():

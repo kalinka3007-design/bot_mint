@@ -1,0 +1,267 @@
+from types import SimpleNamespace
+
+import booking_service as service
+from booking_guard import SlotConflictError
+
+
+def sample_booking():
+    return {
+        "master_id": "master_1",
+        "master_name": "Алла",
+        "service_ids": ["service_1"],
+        "service_name": "Тестовая услуга",
+        "date": "2026-12-10",
+        "time": "10:00",
+        "duration_minutes": 60,
+    }
+
+
+def test_registration_success(monkeypatch):
+    calls = []
+
+    def fake_create_attempt(*args, **kwargs):
+        calls.append((args, kwargs))
+        return True
+
+    monkeypatch.setattr(service, "create_attempt", fake_create_attempt)
+
+    result = service.register_booking(
+        attempt_id="attempt-1",
+        user_id=123,
+        bookings=[sample_booking()],
+        client_phone="+79990000000",
+        source="website",
+    )
+
+    assert result.registered is True
+    assert result.duplicate is False
+    assert result.conflict is False
+    assert result.registration_error is False
+    assert len(calls) == 1
+    assert calls[0][1]["source"] == "website"
+
+
+def test_registration_conflict_does_not_continue(monkeypatch):
+    def fake_create_attempt(*args, **kwargs):
+        raise SlotConflictError("time is occupied")
+
+    def forbidden_client():
+        raise AssertionError("DiKidi must not be called")
+
+    monkeypatch.setattr(service, "create_attempt", fake_create_attempt)
+    monkeypatch.setattr(service, "_get_client", forbidden_client)
+
+    result = service.execute_booking(
+        attempt_id="attempt-conflict",
+        user_id=None,
+        bookings=[sample_booking()],
+        client_name="Тестовый клиент",
+        client_phone="+79990000000",
+        source="website",
+    )
+
+    assert result.registered is False
+    assert result.conflict is True
+    assert result.total == 0
+
+
+def test_duplicate_registration_does_not_call_dikidi(monkeypatch):
+    monkeypatch.setattr(service, "create_attempt", lambda *a, **k: False)
+
+    def forbidden_client():
+        raise AssertionError("DiKidi must not be called")
+
+    monkeypatch.setattr(service, "_get_client", forbidden_client)
+
+    result = service.execute_booking(
+        attempt_id="attempt-duplicate",
+        user_id=None,
+        bookings=[sample_booking()],
+        client_name="Тестовый клиент",
+        client_phone="+79990000000",
+        source="website",
+    )
+
+    assert result.registered is False
+    assert result.duplicate is True
+    assert result.total == 0
+
+
+def test_registration_error_does_not_call_dikidi(monkeypatch):
+    def fake_create_attempt(*args, **kwargs):
+        raise RuntimeError("Neon unavailable")
+
+    def forbidden_client():
+        raise AssertionError("DiKidi must not be called")
+
+    monkeypatch.setattr(service, "create_attempt", fake_create_attempt)
+    monkeypatch.setattr(service, "_get_client", forbidden_client)
+
+    result = service.execute_booking(
+        attempt_id="attempt-error",
+        user_id=None,
+        bookings=[sample_booking()],
+        client_name="Тестовый клиент",
+        client_phone="+79990000000",
+        source="website",
+    )
+
+    assert result.registered is False
+    assert result.registration_error is True
+    assert result.error_type == "RuntimeError"
+    assert result.total == 0
+
+
+def test_successful_execution_saves_confirmed_status(monkeypatch):
+    booking = sample_booking()
+    finish_calls = []
+
+    monkeypatch.setattr(
+        service,
+        "_get_client",
+        lambda: object(),
+    )
+    monkeypatch.setattr(
+        service,
+        "book_one",
+        lambda *args, **kwargs: SimpleNamespace(record_id="record-123"),
+    )
+    monkeypatch.setattr(
+        service,
+        "finish_attempt",
+        lambda *args: finish_calls.append(args),
+    )
+
+    result = service.execute_registered_booking(
+        attempt_id="attempt-success",
+        bookings=[booking],
+        client_name="Тестовый клиент",
+        client_phone="+79990000000",
+    )
+
+    assert result.registered is True
+    assert result.success_count == 1
+    assert result.total == 1
+    assert result.final_status == "confirmed"
+    assert result.journal_saved is True
+
+    assert len(finish_calls) == 1
+    assert finish_calls[0][0] == "attempt-success"
+    assert finish_calls[0][1] == "confirmed"
+    assert finish_calls[0][2][0]["record_id"] == "record-123"
+
+
+def test_partial_execution_saves_uncertain_status(monkeypatch):
+    bookings = [
+        sample_booking(),
+        {
+            **sample_booking(),
+            "master_id": "master_2",
+            "master_name": "Мария",
+            "time": "11:00",
+        },
+    ]
+    finish_calls = []
+
+    monkeypatch.setattr(service, "_get_client", lambda: object())
+
+    def fake_book_one(client, *, master_id, **kwargs):
+        if master_id == "master_2":
+            raise RuntimeError("DiKidi error")
+        return SimpleNamespace(record_id="record-123")
+
+    monkeypatch.setattr(service, "book_one", fake_book_one)
+    monkeypatch.setattr(
+        service,
+        "finish_attempt",
+        lambda *args: finish_calls.append(args),
+    )
+
+    result = service.execute_registered_booking(
+        attempt_id="attempt-partial",
+        bookings=bookings,
+        client_name="Тестовый клиент",
+        client_phone="+79990000000",
+    )
+
+    assert result.success_count == 1
+    assert result.total == 2
+    assert result.final_status == "uncertain"
+    assert result.journal_saved is True
+    assert finish_calls[0][1] == "uncertain"
+    assert [item["success"] for item in finish_calls[0][2]] == [True, False]
+
+
+def test_client_creation_error_does_not_skip_journal(monkeypatch):
+    finish_calls = []
+
+    def fake_get_client():
+        raise RuntimeError("Client initialization failed")
+
+    monkeypatch.setattr(service, "_get_client", fake_get_client)
+    monkeypatch.setattr(
+        service,
+        "finish_attempt",
+        lambda *args: finish_calls.append(args),
+    )
+
+    result = service.execute_registered_booking(
+        attempt_id="attempt-client-error",
+        bookings=[sample_booking()],
+        client_name="Тестовый клиент",
+        client_phone="+79990000000",
+    )
+
+    assert result.success_count == 0
+    assert result.total == 1
+    assert result.final_status == "uncertain"
+    assert result.journal_saved is True
+    assert result.items[0].error_type == "RuntimeError"
+    assert finish_calls[0][1] == "uncertain"
+
+
+def test_journal_error_is_reported(monkeypatch):
+    monkeypatch.setattr(service, "_get_client", lambda: object())
+    monkeypatch.setattr(
+        service,
+        "book_one",
+        lambda *args, **kwargs: SimpleNamespace(record_id="record-123"),
+    )
+
+    def fake_finish(*args):
+        raise RuntimeError("Neon unavailable")
+
+    monkeypatch.setattr(service, "finish_attempt", fake_finish)
+
+    result = service.execute_registered_booking(
+        attempt_id="attempt-journal-error",
+        bookings=[sample_booking()],
+        client_name="Тестовый клиент",
+        client_phone="+79990000000",
+    )
+
+    assert result.success_count == 1
+    assert result.final_status == "confirmed"
+    assert result.journal_saved is False
+
+
+def test_empty_booking_list_is_not_confirmed(monkeypatch):
+    finish_calls = []
+
+    monkeypatch.setattr(service, "_get_client", lambda: object())
+    monkeypatch.setattr(
+        service,
+        "finish_attempt",
+        lambda *args: finish_calls.append(args),
+    )
+
+    result = service.execute_registered_booking(
+        attempt_id="attempt-empty",
+        bookings=[],
+        client_name="Тестовый клиент",
+        client_phone="+79990000000",
+    )
+
+    assert result.total == 0
+    assert result.final_status != "confirmed"
+    assert finish_calls[0][1] != "confirmed"

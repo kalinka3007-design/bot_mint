@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import threading
 import uuid
 from collections import defaultdict
 from datetime import date, timedelta
@@ -15,10 +14,9 @@ from telegram import InlineKeyboardButton, Update
 from telegram.ext import ContextTypes
 
 import stats_store
-from booking_guard import create_attempt, finish_attempt
+from booking_service import execute_registered_booking, register_booking
 from content import ABONEMENT_SECTIONS, BOOKING, chat_url
 from dikidi_client import DikidiClient, DikidiError, service_id_from_url
-from direct_booking import book_one, create_direct_booking_client
 from utils import hp, kb, safe_edit
 
 log = logging.getLogger(__name__)
@@ -46,27 +44,6 @@ FOUR_HANDS_INTERVALS = [
 RU_WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 
 dikidi = DikidiClient(COMPANY_ID)
-
-_direct_booking_client = None
-_direct_booking_client_lock = threading.Lock()
-
-
-def _get_direct_booking_client():
-    global _direct_booking_client
-    with _direct_booking_client_lock:
-        if _direct_booking_client is None:
-            _direct_booking_client = create_direct_booking_client()
-        return _direct_booking_client
-
-
-def close_direct_booking_client():
-    global _direct_booking_client
-    with _direct_booking_client_lock:
-        client = _direct_booking_client
-        _direct_booking_client = None
-    if client is not None:
-        client.close()
-
 
 # ==============================================
 # ИНДЕКСЫ УСЛУГ
@@ -1515,6 +1492,32 @@ async def slot_show_times(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await safe_edit(q, context, hp(f"📅 Хочу записаться → {mname} → {sname}", text), kb(*rows))
 
 
+async def _get_service_duration_minutes(
+    master_id: str,
+    service_id: str,
+) -> int:
+    """Получает точную длительность услуги из каталога DiKidi."""
+    services = await dikidi.get_services(str(master_id))
+    service = services.get(str(service_id))
+
+    if not isinstance(service, dict):
+        raise DikidiError(f"Услуга {service_id} не найдена в каталоге мастера {master_id}")
+
+    duration = service.get("time")
+
+    if (
+        isinstance(duration, bool)
+        or not isinstance(duration, int)
+        or duration <= 0
+        or duration > 1440
+    ):
+        raise DikidiError(
+            f"DiKidi вернул некорректную длительность услуги {service_id}: " f"{duration!r}"
+        )
+
+    return duration
+
+
 async def slot_choose_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     parts = q.data.split(":")
@@ -1550,6 +1553,27 @@ async def slot_choose_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["slot_selected_time"] = t
     context.user_data["slot_day"] = ds
 
+    try:
+        duration_minutes = await _get_service_duration_minutes(mid, sid)
+    except Exception:
+        log.exception(
+            "Не удалось получить длительность услуги из DiKidi: " "master_id=%s service_id=%s",
+            mid,
+            sid,
+        )
+        await safe_edit(
+            q,
+            context,
+            "⚠️ Не удалось проверить длительность услуги в DiKidi.\n"
+            "Автоматическая запись не выполнена. Попробуйте позже "
+            "или обратитесь к администратору.",
+            kb(
+                [InlineKeyboardButton("🔄 Начать заново", callback_data="slot:start")],
+                [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
+            ),
+        )
+        return
+
     bookings = [
         {
             "master_id": mid,
@@ -1558,6 +1582,7 @@ async def slot_choose_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "service_name": sname,
             "date": ds,
             "time": t,
+            "duration_minutes": duration_minutes,
         }
     ]
 
@@ -1851,39 +1876,54 @@ async def _process_pending_bookings(
             )
             return
 
-        # Сначала атомарно регистрируем операцию в PostgreSQL.
-        try:
-            is_new = await asyncio.to_thread(
-                create_attempt,
-                attempt_id,
-                user.id,
-                bookings,
-                phone,
-            )
-        except Exception:
-            log.exception("Не удалось зарегистрировать попытку бронирования в Neon")
-            await update.message.reply_text(
-                "⚠️ Не удалось безопасно начать оформление записи. "
-                "Запрос в DiKidi не отправлялся. Попробуйте позже.",
-                reply_markup=kb(
-                    [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]
-                ),
-            )
-            return
+        # Сначала регистрируем операцию и блокируем время в Neon.
+        registration = await asyncio.to_thread(
+            register_booking,
+            attempt_id=attempt_id,
+            user_id=user.id,
+            bookings=bookings,
+            client_phone=phone,
+            source="telegram",
+        )
 
-        if not is_new:
-            log.warning(
-                "Повторная попытка бронирования заблокирована: %s",
-                attempt_id,
-            )
-            await update.message.reply_text(
-                "⚠️ Эта операция уже была отправлена или обрабатывается. "
-                "Повторный запрос не отправлен. Пожалуйста, обратитесь "
-                "к администратору для проверки записи.",
-                reply_markup=kb(
-                    [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]
-                ),
-            )
+        if not registration.registered:
+            if registration.conflict:
+                log.warning(
+                    "Время уже занято другой заявкой: %s",
+                    attempt_id,
+                )
+                await update.message.reply_text(
+                    "⚠️ К сожалению, это время уже занято. "
+                    "Вернитесь к выбору времени и выберите другой вариант.",
+                    reply_markup=kb(
+                        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]
+                    ),
+                )
+            elif registration.duplicate:
+                log.warning(
+                    "Повторная попытка бронирования заблокирована: %s",
+                    attempt_id,
+                )
+                await update.message.reply_text(
+                    "⚠️ Эта операция уже была отправлена или обрабатывается. "
+                    "Повторный запрос не отправлен. Пожалуйста, обратитесь "
+                    "к администратору для проверки записи.",
+                    reply_markup=kb(
+                        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]
+                    ),
+                )
+            else:
+                log.error(
+                    "Не удалось зарегистрировать бронирование в Neon: %s",
+                    registration.error_type,
+                )
+                await update.message.reply_text(
+                    "⚠️ Не удалось безопасно начать оформление записи. "
+                    "Запрос в DiKidi не отправлялся. Попробуйте позже.",
+                    reply_markup=kb(
+                        [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]
+                    ),
+                )
             return
 
         # Операция сохранена. Теперь можно очистить временные данные диалога.
@@ -1898,71 +1938,21 @@ async def _process_pending_bookings(
 
         await update.message.reply_text("⏳ Создаю и проверяю запись в DiKidi…")
 
-        client = _get_direct_booking_client()
-        results = []
+        # Telegram и сайт используют один общий сервис записи.
+        operation = await asyncio.to_thread(
+            execute_registered_booking,
+            attempt_id=attempt_id,
+            bookings=bookings,
+            client_name=name,
+            client_phone=phone,
+        )
 
-        for booking in bookings:
-            try:
-                result = await asyncio.to_thread(
-                    book_one,
-                    client,
-                    master_id=booking["master_id"],
-                    service_ids=booking["service_ids"],
-                    date=booking["date"],
-                    time_value=booking["time"],
-                    client_name=name,
-                    client_phone=phone,
-                )
-                results.append((booking, True, result))
-            except Exception as exc:
-                log.warning(
-                    "Direct booking failed for master %s (%s)",
-                    booking.get("master_name", "unknown"),
-                    type(exc).__name__,
-                )
-                results.append((booking, False, None))
+        results = [(item.booking, item.success, item.result) for item in operation.items]
+        ok_count = operation.success_count
+        total = operation.total
+        journal_saved = operation.journal_saved
 
-        ok_count = sum(1 for _, ok, _ in results if ok)
-        total = len(results)
-
-        # Сохраняем результат каждой попытки. При любой неопределённости
-        # операция получает статус uncertain и не может быть повторена.
-        stored_results = []
-        for booking, ok, result in results:
-            record_id = None
-            if ok:
-                record_id = getattr(result, "record_id", None) or getattr(result, "id", None)
-
-            stored_results.append(
-                {
-                    "master_id": str(booking["master_id"]),
-                    "master_name": str(booking.get("master_name", "")),
-                    "service_name": str(booking.get("service_name", "")),
-                    "date": str(booking["date"]),
-                    "time": str(booking["time"]),
-                    "success": ok,
-                    "record_id": str(record_id) if record_id is not None else None,
-                }
-            )
-
-        journal_saved = False
-        final_status = "confirmed" if ok_count == total else "uncertain"
-
-        try:
-            await asyncio.to_thread(
-                finish_attempt,
-                attempt_id,
-                final_status,
-                stored_results,
-            )
-            journal_saved = True
-        except Exception:
-            log.exception(
-                "Не удалось сохранить результат бронирования в Neon: %s",
-                attempt_id,
-            )
-
-        if ok_count == total and journal_saved:
+        if total > 0 and ok_count == total and journal_saved:
             lines = [
                 f"✅ Готово! Запись подтверждена в DiKidi "
                 f"({ok_count} {_plural_bookings(ok_count)}):\n"
@@ -2089,6 +2079,39 @@ async def slot_4h_book(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    try:
+        duration_a, duration_b = await asyncio.gather(
+            _get_service_duration_minutes(opt["mid_a"], base_sid),
+            _get_service_duration_minutes(opt["mid_b"], base_sid),
+        )
+
+        if duration_a != duration_b:
+            raise DikidiError(
+                "Длительность услуги у двух мастеров различается: "
+                f"{duration_a} и {duration_b} минут"
+            )
+
+        duration_minutes = duration_a
+
+    except Exception:
+        log.exception(
+            "Не удалось подтвердить одинаковую длительность услуги "
+            "для записи в четыре руки: service_id=%s",
+            base_sid,
+        )
+        await safe_edit(
+            q,
+            context,
+            "⚠️ Не удалось проверить длительность услуги у обоих мастеров "
+            "в DiKidi.\nАвтоматическая запись в четыре руки не выполнена. "
+            "Попробуйте позже или обратитесь к администратору.",
+            kb(
+                [InlineKeyboardButton("🔄 Начать заново", callback_data="slot:start")],
+                [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
+            ),
+        )
+        return
+
     bookings = [
         {
             "master_id": opt["mid_a"],
@@ -2097,6 +2120,7 @@ async def slot_4h_book(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "service_name": service_name,
             "date": opt["date"],
             "time": opt["time"],
+            "duration_minutes": duration_minutes,
         },
         {
             "master_id": opt["mid_b"],
@@ -2105,6 +2129,7 @@ async def slot_4h_book(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "service_name": service_name,
             "date": opt["date"],
             "time": opt["time"],
+            "duration_minutes": duration_minutes,
         },
     ]
 
