@@ -217,11 +217,6 @@ def create_attempt(
 ) -> bool:
     """
     Атомарно регистрирует заявку и блокирует все её интервалы.
-
-    True — заявка новая и интервалы успешно заблокированы.
-    False — такой идентификатор уже существует.
-
-    При конфликте времени выбрасывает SlotConflictError.
     """
     if not attempt_id:
         raise ValueError("Не задан идентификатор операции")
@@ -273,9 +268,6 @@ def create_attempt(
         if inserted is None:
             return False
 
-        # Блокируем пары мастер + дата в стабильном порядке.
-        # Это не позволяет двум параллельным заявкам пройти проверку
-        # одного и того же мастера одновременно.
         lock_keys = sorted({(entry["master_id"], entry["booking_date"]) for entry in lock_entries})
 
         for master_id, booking_day in lock_keys:
@@ -285,7 +277,6 @@ def create_attempt(
                 (lock_name,),
             )
 
-        # Проверяем пересечение с уже зарегистрированными заявками.
         for entry in lock_entries:
             conflict = conn.execute(
                 """
@@ -311,25 +302,25 @@ def create_attempt(
             if conflict is not None:
                 raise SlotConflictError("Это время уже заблокировано другой заявкой.")
 
-        # Сохраняем все блокировки в той же транзакции.
-        conn.executemany(
-            """
-            INSERT INTO booking_slot_locks
-                (attempt_id, master_id, booking_date,
-                 start_minute, end_minute, status)
-            VALUES (%s, %s, %s, %s, %s, 'processing')
-            """,
-            [
-                (
-                    attempt_id,
-                    entry["master_id"],
-                    entry["booking_date"],
-                    entry["start_minute"],
-                    entry["end_minute"],
-                )
-                for entry in lock_entries
-            ],
-        )
+        with conn.cursor() as cursor:
+            cursor.executemany(
+                """
+                INSERT INTO booking_slot_locks
+                    (attempt_id, master_id, booking_date,
+                     start_minute, end_minute, status)
+                VALUES (%s, %s, %s, %s, %s, 'processing')
+                """,
+                [
+                    (
+                        attempt_id,
+                        entry["master_id"],
+                        entry["booking_date"],
+                        entry["start_minute"],
+                        entry["end_minute"],
+                    )
+                    for entry in lock_entries
+                ],
+            )
 
     return True
 

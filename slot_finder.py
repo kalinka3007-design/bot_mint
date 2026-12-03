@@ -1838,7 +1838,7 @@ async def _ask_client_and_book(
     for i, b in enumerate(bookings, 1):
         day = date.fromisoformat(b["date"]).strftime("%d.%m.%Y")
         lines.append(f"{i}. {b['service_name']} — {b['master_name']}, {day} в {b['time']}")
-    lines.append("\n\nКак вас зовут? (Имя и фамилия)")
+    lines.append("\n\nКак вас зовут?")
 
     await safe_edit(
         q,

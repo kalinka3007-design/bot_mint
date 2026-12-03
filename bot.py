@@ -1723,8 +1723,7 @@ async def handle_message(update, context):
         name = " ".join(user_text.split())
         valid_name = (
             len(name) <= 80
-            and len(name) >= 3
-            and len(name.split()) >= 2
+            and len(name) >= 2
             and re.fullmatch(
                 r"[^\W\d_]+(?:[ '-][^\W\d_]+)*",
                 name,
@@ -1733,9 +1732,7 @@ async def handle_message(update, context):
             is not None
         )
         if not valid_name:
-            await update.message.reply_text(
-                "Пожалуйста, укажите имя и фамилию буквами. " "Например: Анна Иванова."
-            )
+            await update.message.reply_text("Пожалуйста, укажите своё имя буквами. Например: Анна.")
             return
 
         context.user_data["client_name"] = name
