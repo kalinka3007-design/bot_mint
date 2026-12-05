@@ -17,6 +17,7 @@ import httpx
 from dikidi.appointments.parser import parse_records
 from dikidi.appointments.service import AppointmentService
 from dikidi.auth.flow import AuthFlow
+from dikidi.clients.parser import parse_client_form_data
 from dikidi.clients.schemas import ClientCreate
 from dikidi.clients.service import ClientService
 from dikidi.core.config import (
@@ -461,10 +462,10 @@ def _find_existing_client(
     phone: str,
 ) -> Any | None:
     """
-    Ищет существующую карточку по последним 10 цифрам телефона.
+    Ищет клиента по точному номеру телефона.
 
-    Совпадение принимается только после точного сравнения
-    нормализованных номеров, а не по частичному совпадению.
+    Если SDK не вернул телефон в списке клиентов,
+    проверяет полную HTML-карточку DiKidi.
     """
 
     expected_phone = _normalize_booking_phone(phone)
@@ -482,17 +483,98 @@ def _find_existing_client(
     matches: dict[str, Any] = {}
 
     for candidate in found_clients:
-        candidate_phone = _normalize_booking_phone(getattr(candidate, "phone", ""))
-
-        if candidate_phone != expected_phone:
-            continue
-
         candidate_id = str(getattr(candidate, "id", "") or "").strip()
 
         if not candidate_id or candidate_id == "0":
             continue
 
-        matches[candidate_id] = candidate
+        candidate_phone = _normalize_booking_phone(getattr(candidate, "phone", ""))
+
+        if candidate_phone == expected_phone:
+            matches[candidate_id] = candidate
+            continue
+
+        if candidate_phone:
+            continue
+
+        # В списке DiKidi телефон может отсутствовать.
+        # Проверяем полную карточку клиента.
+        try:
+            card = client.clients.get_card(candidate_id)
+        except Exception as exc:
+            logger.warning(
+                "[DIKIDI_CLIENT] full_card_lookup_failed client_id=%s error_type=%s",
+                candidate_id,
+                type(exc).__name__,
+            )
+            raise RuntimeError(
+                "Не удалось проверить полную карточку клиента DiKidi. "
+                "Создание новой карточки остановлено во избежание дубликата."
+            ) from None
+
+        html_sources: list[str] = []
+        pending_values = [card]
+
+        while pending_values:
+            value = pending_values.pop()
+
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    if (
+                        str(key).lower() in {"html", "dialog"}
+                        and isinstance(item, str)
+                        and "<" in item
+                    ):
+                        if item not in html_sources:
+                            html_sources.append(item)
+                    else:
+                        pending_values.append(item)
+
+            elif isinstance(value, list):
+                pending_values.extend(value)
+
+        if not html_sources:
+            logger.warning(
+                "[DIKIDI_CLIENT] full_card_html_missing client_id=%s",
+                candidate_id,
+            )
+            raise RuntimeError(
+                "Не удалось проверить телефон в полной карточке DiKidi. "
+                "Создание новой карточки остановлено во избежание дубликата."
+            )
+
+        parsed_phone = ""
+
+        try:
+            for html in html_sources:
+                form_data = parse_client_form_data(html)
+                parsed_phone = _normalize_booking_phone(form_data.get("number", ""))
+
+                if parsed_phone:
+                    break
+        except Exception as exc:
+            logger.warning(
+                "[DIKIDI_CLIENT] full_card_parse_failed client_id=%s error_type=%s",
+                candidate_id,
+                type(exc).__name__,
+            )
+            raise RuntimeError(
+                "Не удалось прочитать телефон из карточки DiKidi. "
+                "Создание новой карточки остановлено."
+            ) from None
+
+        if not parsed_phone:
+            logger.warning(
+                "[DIKIDI_CLIENT] full_card_phone_missing client_id=%s",
+                candidate_id,
+            )
+            raise RuntimeError(
+                "В найденной карточке не удалось проверить телефон. "
+                "Создание новой карточки остановлено во избежание дубликата."
+            )
+
+        if parsed_phone == expected_phone:
+            matches[candidate_id] = candidate
 
     if len(matches) > 1:
         logger.warning(
@@ -507,7 +589,6 @@ def _find_existing_client(
         return None
 
     matched = next(iter(matches.values()))
-
     matched_name = str(getattr(matched, "name", "") or "").strip()
 
     if not matched_name:
