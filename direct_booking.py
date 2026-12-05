@@ -25,7 +25,7 @@ from dikidi.core.config import (
     QUERY_URL,
     DikidiConfig,
 )
-from dikidi.core.exceptions import DikidiAuthError
+from dikidi.core.exceptions import DikidiAPIError, DikidiAuthError
 from dikidi.core.guards import guard_http_response
 from dikidi.core.token_storage import TokenStorage
 from dikidi.core.transport import DikidiTransport
@@ -539,12 +539,49 @@ def _create_and_confirm_client(
 
     logger.info("[DIKIDI_CLIENT] creating_new_client")
 
-    client.clients.create(
-        ClientCreate(
-            name=clean_name,
-            phone=client_phone,
+    try:
+        client.clients.create(
+            ClientCreate(
+                name=clean_name,
+                phone=client_phone,
+            )
         )
-    )
+    except DikidiAPIError as exc:
+        # Сообщение DiKidi может содержать персональные данные.
+        safe_message = str(exc)
+
+        if clean_name:
+            safe_message = re.sub(
+                re.escape(clean_name),
+                "[имя скрыто]",
+                safe_message,
+                flags=re.IGNORECASE,
+            )
+
+        phone_digits = re.sub(r"\D", "", client_phone or "")
+        if phone_digits:
+            safe_message = re.sub(
+                re.escape(phone_digits),
+                "[телефон скрыт]",
+                safe_message,
+            )
+
+        safe_message = re.sub(
+            r"(?<!\d)\+?\d[\d\s().-]{7,}\d(?!\d)",
+            "[телефон скрыт]",
+            safe_message,
+        )
+        safe_message = re.sub(
+            r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}",
+            "[email скрыт]",
+            safe_message,
+        )
+
+        logger.warning(
+            "[DIKIDI_CLIENT] creation_rejected reason=%s",
+            safe_message[:300],
+        )
+        raise
 
     # После создания выполняются только безопасные запросы чтения.
     # Повторно отправлять запрос создания нельзя.
