@@ -3,15 +3,22 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import secrets
 import tempfile
 import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
+from dikidi.appointments.parser import parse_records
 from dikidi.appointments.service import AppointmentService
 from dikidi.auth.flow import AuthFlow
+from dikidi.clients.schemas import ClientCreate
+from dikidi.clients.service import ClientService
 from dikidi.core.config import (
     DEFAULT_USER_AGENT,
     NET_URL,
@@ -23,6 +30,8 @@ from dikidi.core.guards import guard_http_response
 from dikidi.core.token_storage import TokenStorage
 from dikidi.core.transport import DikidiTransport
 
+from booking_guard import lock_client_phone
+
 logger = logging.getLogger(__name__)
 
 
@@ -32,6 +41,7 @@ for logger_name in (
     "DikidiTokenStorage",
     "DikidiTransport",
     "DikidiAppointmentService",
+    "DikidiClientService",
     "dikidi.auth.flow",
     "dikidi.core.transport",
     "dikidi.core.token_storage",
@@ -146,7 +156,7 @@ class SafeDikidiTransport(DikidiTransport):
                 "User-Agent": DEFAULT_USER_AGENT,
                 "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8",
                 "Origin": NET_URL,
-                "Referer": (f"{NET_URL}/ru/owner/journal/" f"?company={config.company_id}"),
+                "Referer": (f"{NET_URL}/ru/owner/journal/?company={config.company_id}"),
             },
         )
 
@@ -211,8 +221,94 @@ class SafeDikidiTransport(DikidiTransport):
         return response
 
 
+def _parse_booking_records(payload: dict[str, Any]):
+    """
+    Подготавливает ответ журнала для SDK-парсера.
+
+    Поддерживает client_id в info.client_id, info.client.id,
+    record.client_id и record.client.id.
+    """
+    if not isinstance(payload, dict):
+        raise RuntimeError("DiKidi вернул некорректный журнал записей.")
+
+    for root_key in ("masters", "master"):
+        root = payload.get(root_key)
+        if not isinstance(root, dict):
+            continue
+
+        records_section = root.get("records")
+        if not isinstance(records_section, dict):
+            continue
+
+        records_data = records_section.get("data")
+        if not isinstance(records_data, dict):
+            continue
+
+        for dates in records_data.values():
+            if not isinstance(dates, dict):
+                continue
+
+            for appointments in dates.values():
+                if not isinstance(appointments, dict):
+                    continue
+
+                for record in appointments.values():
+                    if not isinstance(record, dict):
+                        continue
+
+                    info = record.get("info")
+                    info = info if isinstance(info, dict) else {}
+
+                    info_client = info.get("client")
+                    info_client = info_client if isinstance(info_client, dict) else {}
+
+                    record_client = record.get("client")
+                    record_client = record_client if isinstance(record_client, dict) else {}
+
+                    # Не заменяем ID, уже найденный внутри info.
+                    existing_id = info.get("client_id") or info_client.get("id")
+
+                    if existing_id:
+                        continue
+
+                    fallback_id = record.get("client_id") or record_client.get("id")
+
+                    if fallback_id:
+                        updated_info = dict(info)
+                        updated_info["client_id"] = str(fallback_id)
+                        record["info"] = updated_info
+
+    return parse_records(payload)
+
+
 class SafeAppointmentService(AppointmentService):
-    """Сервис записей с исправленной передачей списка услуг."""
+    """Сервис записей с безопасной обработкой client_id."""
+
+    def get_records(self, date_from: str, date_to: str):
+        """Получает журнал и сохраняет client_id из всех известных полей."""
+        url = f"{NET_URL}/ru/owner/ajax/journal/api/?company={self.company_id}"
+        headers = self.transport.get_ajax_headers(f"/ru/owner/journal/?company={self.company_id}")
+        data = {
+            "request[get][]": [
+                "masters.info",
+                "masters.records",
+                "masters.schedules",
+            ],
+            "request[options][masters][records][0][date_from]": date_from,
+            "request[options][masters][records][0][date_to]": date_to,
+            "request[options][masters][schedules][0][date_from]": date_from,
+            "request[options][masters][schedules][0][date_to]": date_to,
+        }
+
+        response = self.transport.request(
+            "POST",
+            url,
+            headers=headers,
+            data=data,
+        )
+        response.raise_for_status()
+
+        return _parse_booking_records(response.json())
 
     def reserve_time(
         self,
@@ -309,6 +405,10 @@ class DirectBookingClient:
 
         self.transport = SafeDikidiTransport(config)
         self.appointments = SafeAppointmentService(self.transport)
+
+        # Клиенты и записи используют одну авторизованную сессию.
+        self.clients = ClientService(self.transport)
+
         self.lock = threading.RLock()
 
     def close(self) -> None:
@@ -318,12 +418,6 @@ class DirectBookingClient:
 def create_direct_booking_client() -> DirectBookingClient:
     """Создаёт клиента только по явному вызову."""
     return DirectBookingClient()
-
-
-import re
-import time
-from dataclasses import dataclass
-from datetime import datetime
 
 
 @dataclass
@@ -349,7 +443,159 @@ def _normalize_booking_date(value: str) -> str:
 
 
 def _normalize_booking_phone(value: str | None) -> str:
-    return re.sub(r"\D", "", value or "")
+    """Приводит российский номер к единому виду: 7XXXXXXXXXX."""
+
+    digits = re.sub(r"\D", "", value or "")
+
+    if len(digits) == 10:
+        return "7" + digits
+
+    if len(digits) == 11 and digits.startswith("8"):
+        return "7" + digits[1:]
+
+    return digits
+
+
+def _find_existing_client(
+    client: DirectBookingClient,
+    phone: str,
+) -> Any | None:
+    """
+    Ищет существующую карточку по последним 10 цифрам телефона.
+
+    Совпадение принимается только после точного сравнения
+    нормализованных номеров, а не по частичному совпадению.
+    """
+
+    expected_phone = _normalize_booking_phone(phone)
+
+    if len(expected_phone) != 11:
+        raise ValueError("Некорректный номер телефона клиента.")
+
+    search_query = expected_phone[-10:]
+
+    found_clients = client.clients.search(
+        query=search_query,
+        limit=100,
+    )
+
+    matches: dict[str, Any] = {}
+
+    for candidate in found_clients:
+        candidate_phone = _normalize_booking_phone(getattr(candidate, "phone", ""))
+
+        if candidate_phone != expected_phone:
+            continue
+
+        candidate_id = str(getattr(candidate, "id", "") or "").strip()
+
+        if not candidate_id or candidate_id == "0":
+            continue
+
+        matches[candidate_id] = candidate
+
+    if len(matches) > 1:
+        logger.warning(
+            "[DIKIDI_CLIENT] ambiguous_phone_matches count=%s",
+            len(matches),
+        )
+        raise RuntimeError(
+            "В DiKidi найдено несколько карточек с этим номером. Нужна проверка администратором."
+        )
+
+    if not matches:
+        return None
+
+    matched = next(iter(matches.values()))
+
+    matched_name = str(getattr(matched, "name", "") or "").strip()
+
+    if not matched_name:
+        raise RuntimeError("У найденной карточки DiKidi отсутствует имя клиента.")
+
+    logger.info(
+        "[DIKIDI_CLIENT] existing_client_found client_id=%s",
+        str(matched.id),
+    )
+
+    return matched
+
+
+def _create_and_confirm_client(
+    client: DirectBookingClient,
+    client_name: str,
+    client_phone: str,
+) -> Any:
+    """
+    Создаёт новую карточку один раз и подтверждает её поиском.
+
+    POST создания автоматически не повторяется.
+    """
+
+    clean_name = client_name.strip()
+
+    if len(clean_name) < 3:
+        raise ValueError("Проверьте имя клиента.")
+
+    logger.info("[DIKIDI_CLIENT] creating_new_client")
+
+    client.clients.create(
+        ClientCreate(
+            name=clean_name,
+            phone=client_phone,
+        )
+    )
+
+    # После создания выполняются только безопасные запросы чтения.
+    # Повторно отправлять запрос создания нельзя.
+    for attempt in range(3):
+        matched = _find_existing_client(
+            client,
+            client_phone,
+        )
+
+        if matched is not None:
+            logger.info(
+                "[DIKIDI_CLIENT] new_client_confirmed client_id=%s",
+                str(matched.id),
+            )
+            return matched
+
+        if attempt < 2:
+            time.sleep(0.7)
+
+    raise RuntimeError(
+        "DiKidi принял запрос создания клиента, "
+        "но карточка пока не подтверждена поиском. "
+        "Запись не отправлена, повторное создание не выполнялось."
+    )
+
+
+def _resolve_booking_client(
+    client: DirectBookingClient,
+    client_name: str,
+    client_phone: str,
+) -> Any:
+    """
+    Возвращает подтверждённую карточку клиента.
+
+    Сначала ищет существующую карточку.
+    Создаёт новую только при отсутствии точного совпадения.
+    """
+
+    existing = _find_existing_client(
+        client,
+        client_phone,
+    )
+
+    if existing is not None:
+        return existing
+
+    return _create_and_confirm_client(
+        client,
+        client_name,
+        client_phone,
+    )
 
 
 def _verify_saved_record(
@@ -360,10 +606,13 @@ def _verify_saved_record(
     time_str: str,
     client_name: str,
     client_phone: str,
+    client_id: str,
 ) -> bool:
     expected_date = _normalize_booking_date(date)
     expected_time = time_str[:5]
     expected_phone = _normalize_booking_phone(client_phone)
+    expected_name = client_name.strip().casefold()
+    expected_client_id = str(client_id).strip()
 
     # Повторяются только безопасные запросы чтения журнала.
     for attempt in range(3):
@@ -384,23 +633,33 @@ def _verify_saved_record(
 
             actual_phone = _normalize_booking_phone(record.client_phone)
             actual_name = (record.client_name or "").strip().casefold()
+            actual_client_id = str(getattr(record, "client_id", "") or "").strip()
 
             phone_matches = actual_phone == expected_phone
-            name_matches = actual_name == client_name.strip().casefold()
+            name_matches = actual_name == expected_name
+            client_id_matches = actual_client_id == expected_client_id
 
             logger.info(
-                "[DIKIDI_VERIFY] record_found name_present=%s phone_present=%s "
-                "name_matches=%s phone_matches=%s",
+                "[DIKIDI_VERIFY] record_found "
+                "name_present=%s phone_present=%s client_id_present=%s "
+                "name_matches=%s phone_matches=%s client_id_matches=%s",
                 bool(actual_name),
                 bool(actual_phone),
+                bool(actual_client_id),
                 name_matches,
                 phone_matches,
+                client_id_matches,
             )
 
-            if actual_phone and not phone_matches:
+            # Запись считается подтверждённой только при совпадении
+            # имени, телефона и ID карточки клиента.
+            if not phone_matches:
                 continue
 
-            if actual_name and not name_matches:
+            if not name_matches:
+                continue
+
+            if not client_id_matches:
                 continue
 
             return True
@@ -422,7 +681,7 @@ def book_one(
     client_phone: str,
     comment: str = "",
 ) -> BookingResult:
-    """Создаёт одну запись и проверяет её наличие в журнале."""
+    """Создаёт одну запись и проверяет её привязку к карточке клиента."""
 
     if not service_ids:
         raise ValueError("Не выбрана услуга.")
@@ -434,18 +693,29 @@ def book_one(
         raise ValueError("Проверьте имя клиента.")
 
     phone_digits = _normalize_booking_phone(client_phone)
-    if len(phone_digits) not in (10, 11):
+
+    if len(phone_digits) != 11:
         raise ValueError("Проверьте номер телефона клиента.")
 
     try:
         date_obj = datetime.strptime(date, "%Y-%m-%d").date()
-        time_obj = datetime.strptime(time_value[:5], "%H:%M").time()
+        time_obj = datetime.strptime(
+            time_value[:5],
+            "%H:%M",
+        ).time()
     except ValueError:
         raise ValueError("Некорректная дата или время записи.") from None
 
     dikidi_time = f"{date_obj:%Y-%m-%d} {time_obj:%H:%M}:00"
 
     with client.lock:
+        # Сначала выполняем только поиск. Если клиент уже есть,
+        # его карточка будет использована без изменений.
+        resolved_client = _find_existing_client(
+            client,
+            client_phone,
+        )
+
         # Уникальный ключ создаётся один раз на попытку.
         unique_key = secrets.token_hex(16)
 
@@ -461,27 +731,62 @@ def book_one(
         if not record_id or record_id.lower() == "none":
             raise RuntimeError("Не удалось получить ID резервирования.")
 
+        # Новую карточку создаём только после успешного
+        # резервирования времени, чтобы не оставлять лишних клиентов.
+        if resolved_client is None:
+            # Другой экземпляр бота мог создать карточку,
+            # пока этот запрос резервировал время.
+            # Блокируем номер в Neon и обязательно ищем повторно.
+            with lock_client_phone(client_phone):
+                resolved_client = _find_existing_client(
+                    client,
+                    client_phone,
+                )
+
+                if resolved_client is None:
+                    resolved_client = _create_and_confirm_client(
+                        client,
+                        client_name,
+                        client_phone,
+                    )
+
+        resolved_client_id = str(getattr(resolved_client, "id", "") or "").strip()
+
+        resolved_client_name = str(getattr(resolved_client, "name", "") or "").strip()
+
+        resolved_client_phone = str(getattr(resolved_client, "phone", "") or "").strip()
+
+        if (
+            not resolved_client_id
+            or resolved_client_id == "0"
+            or not resolved_client_name
+            or not resolved_client_phone
+        ):
+            raise RuntimeError("Не удалось получить полные данные карточки клиента DiKidi.")
+
         save_error = None
 
         try:
             save_response = client.appointments.save_appointment(
                 record_id=record_id,
                 unique_key=unique_key,
-                client_name=client_name,
-                client_phone=client_phone,
+                client_name=resolved_client_name,
+                client_phone=resolved_client_phone,
+                client_id=resolved_client_id,
                 comment=comment,
             )
 
             if isinstance(save_response, dict):
                 logger.info(
-                    "[DIKIDI_SAVE] response_keys=%s error_flag=%s message_present=%s",
+                    "[DIKIDI_SAVE] response_keys=%s error_flag=%s "
+                    "message_present=%s client_id_sent=true",
                     sorted(str(key) for key in save_response.keys()),
                     save_response.get("error"),
                     bool(save_response.get("message")),
                 )
             else:
                 logger.info(
-                    "[DIKIDI_SAVE] unexpected_response_type=%s",
+                    "[DIKIDI_SAVE] unexpected_response_type=%s client_id_sent=true",
                     type(save_response).__name__,
                 )
 
@@ -501,8 +806,9 @@ def book_one(
             str(master_id),
             date,
             time_value,
-            client_name,
-            client_phone,
+            resolved_client_name,
+            resolved_client_phone,
+            resolved_client_id,
         )
 
         if not verified:
@@ -514,7 +820,8 @@ def book_one(
                 )
 
             raise RuntimeError(
-                "DiKidi принял запрос, но запись пока не найдена в журнале. "
+                "DiKidi принял запрос, но запись с привязкой "
+                "к карточке клиента не подтверждена журналом. "
                 "Не повторяйте бронирование до ручной проверки."
             )
 
@@ -524,5 +831,5 @@ def book_one(
             date=date,
             time=time_value[:5],
             verified=True,
-            message="Запись найдена и проверена в журнале DiKidi.",
+            message=("Запись найдена в журнале DiKidi и привязка к карточке клиента проверена."),
         )

@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -88,6 +90,39 @@ def init_db() -> None:
             conn.execute(_SCHEMA_SQL)
 
         _schema_ready = True
+
+
+@contextmanager
+def lock_client_phone(phone: str) -> Iterator[None]:
+    """
+    Распределённая блокировка создания карточки DiKidi по номеру телефона.
+
+    Блокировка действует только в пределах транзакции Neon.
+    Исходный номер не сохраняется в базе и не попадает в журнал.
+    """
+    digits = "".join(char for char in str(phone or "") if char.isdigit())
+
+    if len(digits) == 10:
+        digits = "7" + digits
+    elif len(digits) == 11 and digits.startswith("8"):
+        digits = "7" + digits[1:]
+
+    if len(digits) != 11 or not digits.startswith("7"):
+        raise ValueError(
+            "Невозможно безопасно заблокировать создание карточки: некорректный номер телефона."
+        )
+
+    lock_name = f"mintglow:dikidi-client:{digits}"
+
+    # Если Neon недоступен, блокировка не обходится.
+    init_db()
+
+    with _connect() as conn:
+        conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (lock_name,),
+        )
+        yield
 
 
 def _build_lock_entries(

@@ -211,3 +211,45 @@ def test_get_active_locks_returns_empty_list_when_no_locks(monkeypatch):
         )
         == []
     )
+
+
+def test_lock_client_phone_uses_normalized_phone_and_advisory_lock(monkeypatch):
+    captured = {}
+
+    class FakeConnection:
+        def __enter__(self):
+            captured["entered"] = True
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            captured["exited"] = True
+            return False
+
+        def execute(self, query, params):
+            captured["query"] = query
+            captured["params"] = params
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    with guard.lock_client_phone("8 (999) 123-45-67"):
+        assert captured["entered"] is True
+        assert "exited" not in captured
+
+    assert captured["exited"] is True
+
+    assert captured["exited"] is True
+    assert "pg_advisory_xact_lock" in captured["query"]
+    assert captured["params"] == ("mintglow:dikidi-client:79991234567",)
+
+
+def test_lock_client_phone_rejects_invalid_phone_before_connecting(monkeypatch):
+    monkeypatch.setattr(
+        guard,
+        "_connect",
+        lambda: (_ for _ in ()).throw(AssertionError("Подключение к Neon не должно запускаться")),
+    )
+
+    with pytest.raises(ValueError, match="некорректный номер"):
+        with guard.lock_client_phone("12345"):
+            pass
