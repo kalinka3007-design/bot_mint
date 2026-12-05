@@ -304,6 +304,7 @@ def website_booking_submit():
 def diagnostic_client_search():
     """Временная закрытая диагностика поиска клиента в DiKidi."""
     import hmac
+    import re
 
     expected_token = os.getenv("DIKIDI_DIAGNOSTIC_TOKEN", "").strip()
     supplied_token = request.headers.get("X-Diagnostic-Token", "").strip()
@@ -339,23 +340,68 @@ def diagnostic_client_search():
             limit=100,
         )
 
-        matches = {}
+        candidates_report = []
+
         for candidate in found:
-            candidate_phone = _normalize_booking_phone(getattr(candidate, "phone", ""))
-            if candidate_phone != normalized_phone:
-                continue
+            candidate_data = getattr(candidate, "__dict__", {})
+            if not isinstance(candidate_data, dict):
+                candidate_data = {}
+
+            fields = dict(candidate_data)
+
+            try:
+                fields["phone"] = getattr(candidate, "phone", None)
+            except Exception:
+                fields["phone"] = None
+
+            phone_checks = {}
+
+            for field_name, field_value in fields.items():
+                key = str(field_name).lower()
+
+                if not any(marker in key for marker in ("phone", "number", "mobile", "tel")):
+                    continue
+
+                if not isinstance(field_value, str | int):
+                    continue
+
+                raw_digits = re.sub(r"\D", "", str(field_value))
+                normalized_candidate = _normalize_booking_phone(str(field_value))
+
+                phone_checks[str(field_name)] = {
+                    "has_value": bool(raw_digits),
+                    "digit_count": len(raw_digits),
+                    "normalized_digit_count": len(normalized_candidate),
+                    "last_10_match": (
+                        len(normalized_candidate) >= 10
+                        and normalized_candidate[-10:] == normalized_phone[-10:]
+                    ),
+                    "exact_match": normalized_candidate == normalized_phone,
+                }
 
             candidate_id = str(getattr(candidate, "id", "") or "").strip()
 
-            if candidate_id and candidate_id != "0":
-                matches[candidate_id] = candidate
+            candidates_report.append(
+                {
+                    "client_id": (candidate_id if candidate_id and candidate_id != "0" else None),
+                    "class_name": type(candidate).__name__,
+                    "field_names": sorted(str(key) for key in fields.keys()),
+                    "phone_checks": phone_checks,
+                }
+            )
+
+        exact_matches = sum(
+            1
+            for item in candidates_report
+            if any(check["exact_match"] for check in item["phone_checks"].values())
+        )
 
         return jsonify(
             {
                 "ok": True,
                 "search_results": len(found),
-                "exact_matches": len(matches),
-                "client_ids": list(matches.keys()),
+                "exact_matches": exact_matches,
+                "candidates": candidates_report,
             }
         ), 200
 
