@@ -611,6 +611,7 @@ def _notify_website_booking_admin(
     bookings: list[dict[str, Any]],
     client_name: str,
     client_phone: str,
+    requires_review: bool = False,
 ) -> None:
     """Отправляет администратору уведомление о записи с сайта."""
 
@@ -621,13 +622,26 @@ def _notify_website_booking_admin(
         log.error("Уведомление с сайта не отправлено: отсутствуют настройки Telegram.")
         return
 
-    lines = [
-        "🌐 НОВАЯ ЗАПИСЬ С САЙТА MINTGLOW",
-        "",
-        f"👤 Клиент: {client_name}",
-        f"📞 Телефон: {client_phone}",
-        "",
-    ]
+    if requires_review:
+        lines = [
+            "⚠️ ЗАЯВКА С САЙТА — ТРЕБУЕТ ПРОВЕРКИ В DIKIDI",
+            "",
+            "Результат записи не удалось полностью подтвердить.",
+            "Проверьте наличие записи в DiKidi.",
+            "Не создавайте повторную запись до проверки.",
+            "",
+            f"👤 Клиент: {client_name}",
+            f"📞 Телефон: {client_phone}",
+            "",
+        ]
+    else:
+        lines = [
+            "🌐 НОВАЯ ЗАПИСЬ С САЙТА MINTGLOW",
+            "",
+            f"👤 Клиент: {client_name}",
+            f"📞 Телефон: {client_phone}",
+            "",
+        ]
 
     for index, booking in enumerate(bookings, start=1):
         if len(bookings) > 1:
@@ -729,18 +743,25 @@ def submit_website_booking(
         source="website",
     )
 
-    if (
+    is_confirmed = (
         operation.registered
         and operation.final_status == "confirmed"
         and operation.journal_saved
         and operation.total > 0
         and operation.success_count == operation.total
-    ):
+    )
+
+    # Уведомляем администратора о каждой зарегистрированной заявке.
+    # Если результат сомнительный — отправляем предупреждение для проверки.
+    if operation.registered:
         _notify_website_booking_admin(
             bookings=bookings,
             client_name=client_name,
             client_phone=client_phone,
+            requires_review=not is_confirmed,
         )
+
+    if is_confirmed:
         return {
             "ok": True,
             "status": "confirmed",
