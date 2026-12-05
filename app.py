@@ -300,6 +300,74 @@ def website_booking_submit():
         )
 
 
+@app.route("/internal/diagnostics/client-search", methods=["POST"])
+def diagnostic_client_search():
+    """Временная закрытая диагностика поиска клиента в DiKidi."""
+    import hmac
+
+    expected_token = os.getenv("DIKIDI_DIAGNOSTIC_TOKEN", "").strip()
+    supplied_token = request.headers.get("X-Diagnostic-Token", "").strip()
+
+    if not expected_token:
+        return jsonify({"error": "Диагностика не настроена"}), 503
+
+    if not supplied_token or not hmac.compare_digest(supplied_token, expected_token):
+        return jsonify({"error": "Доступ запрещён"}), 401
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) != {"phone"}:
+        return jsonify({"error": "Ожидается JSON с одним полем phone"}), 400
+
+    phone = data.get("phone")
+    if not isinstance(phone, str):
+        return jsonify({"error": "Некорректный номер"}), 400
+
+    from direct_booking import (
+        _normalize_booking_phone,
+        create_direct_booking_client,
+    )
+
+    normalized_phone = _normalize_booking_phone(phone)
+    if len(normalized_phone) != 11:
+        return jsonify({"error": "Некорректный номер"}), 400
+
+    client = None
+    try:
+        client = create_direct_booking_client()
+        found = client.clients.search(
+            query=normalized_phone[-10:],
+            limit=100,
+        )
+
+        matches = {}
+        for candidate in found:
+            candidate_phone = _normalize_booking_phone(getattr(candidate, "phone", ""))
+            if candidate_phone != normalized_phone:
+                continue
+
+            candidate_id = str(getattr(candidate, "id", "") or "").strip()
+
+            if candidate_id and candidate_id != "0":
+                matches[candidate_id] = candidate
+
+        return jsonify(
+            {
+                "ok": True,
+                "search_results": len(found),
+                "exact_matches": len(matches),
+                "client_ids": list(matches.keys()),
+            }
+        ), 200
+
+    except Exception:
+        log.exception("Ошибка закрытой диагностики поиска клиента DiKidi")
+        return jsonify({"error": "Ошибка диагностического поиска"}), 503
+
+    finally:
+        if client is not None:
+            client.close()
+
+
 def run_flask():
     port = int(os.environ.get("PORT", 5000))
     log.info("Flask стартует на 0.0.0.0:%d", port)
