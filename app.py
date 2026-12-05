@@ -431,7 +431,51 @@ def diagnostic_client_search():
                                 card_data,
                                 normalized_phone,
                             ),
+                            "html_sources_found": 0,
+                            "html_phone_checks": {},
+                            "html_parse_errors": 0,
                         }
+
+                        from dikidi.clients.parser import parse_client_form_data
+
+                        html_sources = []
+
+                        def collect_html(value, key_name="", result=None):
+                            if result is None:
+                                result = []
+
+                            if isinstance(value, dict):
+                                for key, child in value.items():
+                                    collect_html(child, str(key).lower(), result)
+                            elif isinstance(value, list | tuple):
+                                for child in value:
+                                    collect_html(child, key_name, result)
+                            elif (
+                                isinstance(value, str)
+                                and key_name in {"html", "dialog"}
+                                and "<" in value
+                            ):
+                                result.append(value)
+
+                            return result
+
+                        html_sources = collect_html(card_data)
+
+                        unique_html_sources = list(dict.fromkeys(html_sources))
+                        card_report["html_sources_found"] = len(unique_html_sources)
+
+                        for index, html_source in enumerate(unique_html_sources):
+                            try:
+                                parsed_form = parse_client_form_data(html_source)
+                                checks = inspect_phone_fields(
+                                    parsed_form,
+                                    normalized_phone,
+                                )
+                                for field_name, check in checks.items():
+                                    safe_key = f"html[{index}].{field_name}"
+                                    card_report["html_phone_checks"][safe_key] = check
+                            except Exception:
+                                card_report["html_parse_errors"] += 1
                     else:
                         card_report["response_type"] = type(card_data).__name__
 
@@ -458,6 +502,10 @@ def diagnostic_client_search():
             for item in candidates_report
             if any(check["exact_match"] for check in item["search_phone_checks"].values())
             or any(check["exact_match"] for check in item["full_card"]["phone_checks"].values())
+            or any(
+                check["exact_match"]
+                for check in item["full_card"].get("html_phone_checks", {}).values()
+            )
         )
 
         return jsonify(
