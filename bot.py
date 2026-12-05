@@ -174,12 +174,6 @@ def build_report():
         f"• Открытий: {f['4hands_used']}",
         f"• До подтверждения: {f['4hands_completed']}",
         "",
-        "🛍️ Корзина:",
-        f"• Открытий: {f['cart_used']}",
-        f"• Добавлено услуг: {f['cart_added']}",
-        f"• Удалено услуг: {f['cart_removed']}",
-        f"• Мультипоиск (2+ услуг): {f['cart_multi_search']}",
-        "",
         "🔥 Топ-3 категории:",
         fmt_top_categories(),
         "",
@@ -1059,11 +1053,6 @@ async def show_service_result(
             keyboard.append(
                 [InlineKeyboardButton("👩 Выбрать мастера и время", callback_data=msrv_cb)]
             )
-        cart_cb = f"slot:cart_add:{sid}"
-        if len(cart_cb.encode("utf-8")) <= MAX_CALLBACK_LEN:
-            keyboard.append(
-                [InlineKeyboardButton("➕ Добавить услугу в список", callback_data=cart_cb)]
-            )
     else:
         text = (
             f"✅ {service['name']} — {service['price']}\n\n"
@@ -1598,9 +1587,7 @@ async def about_callback(update, context):
         return
 
     if data == "client_reviews":
-        text = (
-            "📖 Отзывы клиентов\n\n" "Читайте реальные отзывы о студии MintGlow на Яндекс.Картах."
-        )
+        text = "📖 Отзывы клиентов\n\nЧитайте реальные отзывы о студии MintGlow на Яндекс.Картах."
         keyboard = [
             [InlineKeyboardButton("📖 Читать отзывы", url=URL_CLIENT_REVIEWS)],
             [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")],
@@ -1738,7 +1725,7 @@ async def handle_message(update, context):
         context.user_data["client_name"] = name
         context.user_data["awaiting"] = "client_phone"
         await update.message.reply_text(
-            "📞 Укажите номер телефона для связи:\n" "Например: +7 999 123-45-67"
+            "📞 Укажите номер телефона для связи:\nНапример: +7 999 123-45-67"
         )
         return
 
@@ -1848,7 +1835,7 @@ async def handle_message(update, context):
             "Если срочно — напишите напрямую:"
         )
     else:
-        text = "✍️ Ваш вопрос будет передан администратору.\n\n" "Если срочно — напишите напрямую:"
+        text = "✍️ Ваш вопрос будет передан администратору.\n\nЕсли срочно — напишите напрямую:"
 
     keyboard = [
         [InlineKeyboardButton("💬 Написать администратору", url=URL_QUESTION)],

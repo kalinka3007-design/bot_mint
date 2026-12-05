@@ -39,7 +39,6 @@ FOUR_HANDS_INTERVALS = [
     (dtime(17, 0), dtime(21, 0)),
 ]
 
-# Корзина
 
 RU_WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 
@@ -310,7 +309,6 @@ def _prep_and_abonement_rows(sid: str) -> list:
 
 
 # ==============================================
-# КОРЗИНА — низкоуровневые хелперы
 # ==============================================
 
 # ==============================================
@@ -1255,7 +1253,7 @@ def _parse_service_cb(data: str, context):
 # ==============================================
 
 
-async def _render_dates_from_state(q, context, from_cart: bool = False):
+async def _render_dates_from_state(q, context):
     sid = context.user_data.get("slot_service_id")
     mid = context.user_data.get("slot_master_id")
     sname = context.user_data.get("slot_service_name", "")
@@ -1274,7 +1272,6 @@ async def _render_dates_from_state(q, context, from_cart: bool = False):
         service,
         mname,
         back_cb,
-        from_cart=from_cart,
         had_error=had_error,
     )
 
@@ -1286,10 +1283,7 @@ async def _render_dates(
     service,
     master_name,
     back_cb,
-    from_cart: bool = False,
     had_error: bool = False,
-    cart_sids: list[str] | None = None,
-    cart_label: str | None = None,
 ):
     sid = service_id_from_url(service.get("url", "")) or context.user_data.get(
         "slot_service_id", ""
@@ -1297,8 +1291,6 @@ async def _render_dates(
     header = f"👩 {master_name}\n✅ {service['name']}"
     if service.get("price"):
         header += f" — {service['price']}"
-    if cart_label:
-        header = f"👩 {master_name}\n🛍️ {cart_label}"
 
     is_msrv = (back_cb or "").startswith("slot:msrv")
     back_label = "◀️ К мастерам" if is_msrv else "◀️ Вернуться к услугам"
@@ -1309,13 +1301,10 @@ async def _render_dates(
 
     rows = []
     if had_error and not days:
-        text = (
-            f"{header}\n\n"
-            "⚠️ Не удалось получить расписание.\n\n"
-            "Попробуйте ещё раз через минуту."
+        text = f"{header}\n\n⚠️ Не удалось получить расписание.\n\nПопробуйте ещё раз через минуту."
+        rows.append(
+            [InlineKeyboardButton("🔄 Повторить поиск времени", callback_data="slot:back:dates")]
         )
-        retry_cb = "slot:cart_find" if from_cart else "slot:back:dates"
-        rows.append([InlineKeyboardButton("🔄 Повторить поиск времени", callback_data=retry_cb)])
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await safe_edit(
             q,
@@ -1328,28 +1317,15 @@ async def _render_dates(
     if not days:
         stats_store.bump("funnel.no_slots_14days")
         stats_store.save()
-        if from_cart:
-            text = (
-                f"{header}\n\n"
-                "⚠️ На ближайшие 14 дней нет окон на такой объём.\n\n"
-                "Возможно, мастер сможет продлить день — уточните у администратора."
-            )
-            admin_msg = f"Здравствуйте! Хочу записаться на {cart_label or 'несколько услуг'}. Подскажите, есть ли варианты."
-            admin_url = chat_url(admin_msg)
-            rows.append([InlineKeyboardButton("💬 Уточнить время у администратора", url=admin_url)])
-            rows.append(
-                [InlineKeyboardButton("🛍️ Вернуться в корзину", callback_data="slot:cart_view")]
-            )
-        else:
-            text = (
-                f"{header}\n\n"
-                "⚠️ На ближайшие 14 дней свободных окон нет.\n\n"
-                "Можно попробовать другого мастера — у него может быть другое расписание."
-            )
-            rows.append(
-                [InlineKeyboardButton("👩 Выбрать другого мастера", callback_data=other_master_cb)]
-            )
-            rows.append([InlineKeyboardButton(back_label, callback_data=back_cb)])
+        text = (
+            f"{header}\n\n"
+            "⚠️ На ближайшие 14 дней свободных окон нет.\n\n"
+            "Можно попробовать другого мастера — у него может быть другое расписание."
+        )
+        rows.append(
+            [InlineKeyboardButton("👩 Выбрать другого мастера", callback_data=other_master_cb)]
+        )
+        rows.append([InlineKeyboardButton(back_label, callback_data=back_cb)])
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await safe_edit(
             q,
@@ -1364,14 +1340,11 @@ async def _render_dates(
         for d, _ in days
     ]
     if len(days) < MAX_DATES:
-        text = f"{header}\n\nВыберите дату:\n\n" "На ближайшие 14 дней больше окон нет."
+        text = f"{header}\n\nВыберите дату:\n\nНа ближайшие 14 дней больше окон нет."
     else:
         text = f"{header}\n\nВыберите дату:"
 
-    if from_cart and cart_sids:
-        # «Найти время» — использует нормализованные sid из state
-        pass
-    elif sid:
+    if sid:
         rows.extend(_prep_and_abonement_rows(sid))
 
     rows.append([InlineKeyboardButton(back_label, callback_data=back_cb)])
@@ -1512,7 +1485,7 @@ async def _get_service_duration_minutes(
         or duration > 1440
     ):
         raise DikidiError(
-            f"DiKidi вернул некорректную длительность услуги {service_id}: " f"{duration!r}"
+            f"DiKidi вернул некорректную длительность услуги {service_id}: {duration!r}"
         )
 
     return duration
@@ -1557,7 +1530,7 @@ async def slot_choose_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
         duration_minutes = await _get_service_duration_minutes(mid, sid)
     except Exception:
         log.exception(
-            "Не удалось получить длительность услуги из DiKidi: " "master_id=%s service_id=%s",
+            "Не удалось получить длительность услуги из DiKidi: master_id=%s service_id=%s",
             mid,
             sid,
         )
@@ -1592,128 +1565,8 @@ async def slot_choose_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ==============================================
 
 
-def _plural_services(n: int) -> str:
-    if n == 1:
-        return "услуга"
-    if n in (2, 3, 4):
-        return "услуги"
-    return "услуг"
-
-
-def _parse_price_int(price_str) -> int:
-    if not price_str:
-        return 0
-    s = str(price_str).replace(" ", "").replace("\u00a0", "")
-    digits = ""
-    for ch in s:
-        if ch.isdigit():
-            digits += ch
-        else:
-            break
-    return int(digits) if digits else 0
-
-
-# ==============================================
-# КОРЗИНА — рендер
-# ==============================================
-
-# ==============================================
-# КОРЗИНА — добавление
-# ==============================================
-
-# ==============================================
-# КОРЗИНА — просмотр / удаление
-# ==============================================
-
-# ==============================================
-# КОРЗИНА — «добавить услугу» → дерево мастера
-# ==============================================
-
-# ==============================================
-# КОРЗИНА — поиск времени
-# ==============================================
-
-
-async def _render_dates_cart(q, context, mid, sids, days, label, mname, had_error):
-    context.user_data["slot_master_id"] = mid
-    context.user_data["slot_master_name"] = mname
-    context.user_data["slot_cart_sids"] = sids
-    context.user_data["slot_cart_label"] = label
-
-    header = f"👩 {mname}\n🛍️ {label}\nИщем окно на всё сразу."
-
-    stats_store.bump("funnel.dates_shown")
-    stats_store.save()
-
-    if had_error and not days:
-        text = (
-            f"{header}\n\n"
-            "⚠️ Не удалось получить расписание.\n\n"
-            "Попробуйте ещё раз через минуту."
-        )
-        rows = [
-            [InlineKeyboardButton("🔄 Повторить поиск времени", callback_data="slot:cart_find")],
-            [InlineKeyboardButton("🛍️ Вернуться в корзину", callback_data=f"slot:cart_view:{mid}")],
-            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
-        ]
-        await safe_edit(q, context, hp(f"📅 Хочу записаться → {mname} → {label}", text), kb(*rows))
-        return
-
-    if not days:
-        stats_store.bump("funnel.no_slots_14days")
-        stats_store.save()
-        admin_msg = (
-            f"Здравствуйте! Хочу записаться на {label.lower()} "
-            f"у мастера {mname}. Подскажите, есть ли варианты."
-        )
-        admin_url = chat_url(admin_msg)
-        text = (
-            f"{header}\n\n"
-            "⚠️ На ближайшие 14 дней нет окон на такой объём.\n\n"
-            "Возможно, мастер сможет продлить день — уточните у администратора."
-        )
-        rows = [
-            [InlineKeyboardButton("💬 Уточнить время у администратора", url=admin_url)],
-            [InlineKeyboardButton("🛍️ Вернуться в корзину", callback_data=f"slot:cart_view:{mid}")],
-            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
-        ]
-        await safe_edit(q, context, hp(f"📅 Хочу записаться → {mname} → {label}", text), kb(*rows))
-        return
-
-    rows = [
-        [InlineKeyboardButton(_format_ru_date(d), callback_data=f"slot:cart_date:{d.isoformat()}")]
-        for d, _ in days
-    ]
-
-    if len(days) < MAX_DATES:
-        text = f"{header}\n\nВыберите дату:\n\n" "На ближайшие 14 дней больше окон нет."
-    else:
-        text = f"{header}\n\nВыберите дату:"
-
-    rows.append(
-        [InlineKeyboardButton("🛍️ Вернуться в корзину", callback_data=f"slot:cart_view:{mid}")]
-    )
-    rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
-
-    await safe_edit(q, context, hp(f"📅 Хочу записаться → {mname} → {label}", text), kb(*rows))
-
-
-# ==============================================
-# КОРЗИНА — экран дат и времён
-# ==============================================
-
-# ==============================================
-# ДОПОЛНИТЕЛЬНЫЕ ОБРАБОТЧИКИ
-# ==============================================
-
-
 async def slot_4h_back_list(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _render_4h_list(update, context)
-
-
-# ==============================================
-# РОУТЕР
-# ==============================================
 
 
 async def slot_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
