@@ -302,7 +302,7 @@ def website_booking_submit():
 
 @app.route("/internal/diagnostics/client-search", methods=["POST"])
 def diagnostic_client_search():
-    """Временная закрытая диагностика поиска клиента в DiKidi."""
+    """Временная закрытая диагностика поиска и полной карточки клиента."""
     import hmac
     import re
 
@@ -332,7 +332,55 @@ def diagnostic_client_search():
     if len(normalized_phone) != 11:
         return jsonify({"error": "Некорректный номер"}), 400
 
+    def inspect_phone_fields(value, expected_phone):
+        """Возвращает только безопасные признаки телефонных полей."""
+        checks = {}
+        markers = ("phone", "number", "mobile", "tel")
+        visited = 0
+
+        def walk(item, path=(), depth=0):
+            nonlocal visited
+
+            if depth > 8 or visited >= 1000:
+                return
+
+            visited += 1
+
+            if isinstance(item, dict):
+                for key, child in item.items():
+                    key_text = str(key)
+                    child_path = path + (key_text,)
+                    key_lower = key_text.lower()
+
+                    if any(marker in key_lower for marker in markers):
+                        if isinstance(child, str | int) and not isinstance(child, bool):
+                            raw_digits = re.sub(r"\D", "", str(child))
+                            normalized = _normalize_booking_phone(str(child))
+
+                            checks[".".join(child_path)] = {
+                                "has_value": bool(raw_digits),
+                                "digit_count": len(raw_digits),
+                                "normalized_digit_count": len(normalized),
+                                "last_10_match": (
+                                    len(normalized) >= 10
+                                    and normalized[-10:] == expected_phone[-10:]
+                                ),
+                                "exact_match": normalized == expected_phone,
+                            }
+
+                    if isinstance(child, dict | list | tuple):
+                        walk(child, child_path, depth + 1)
+
+            elif isinstance(item, list | tuple):
+                for index, child in enumerate(item):
+                    if isinstance(child, dict | list | tuple):
+                        walk(child, path + (str(index),), depth + 1)
+
+        walk(value)
+        return checks
+
     client = None
+
     try:
         client = create_direct_booking_client()
         found = client.clients.search(
@@ -341,59 +389,75 @@ def diagnostic_client_search():
         )
 
         candidates_report = []
+        cards_checked = 0
+        cards_skipped = 0
 
         for candidate in found:
             candidate_data = getattr(candidate, "__dict__", {})
             if not isinstance(candidate_data, dict):
                 candidate_data = {}
 
-            fields = dict(candidate_data)
+            candidate_fields = dict(candidate_data)
 
             try:
-                fields["phone"] = getattr(candidate, "phone", None)
+                candidate_fields["phone"] = getattr(candidate, "phone", None)
             except Exception:
-                fields["phone"] = None
-
-            phone_checks = {}
-
-            for field_name, field_value in fields.items():
-                key = str(field_name).lower()
-
-                if not any(marker in key for marker in ("phone", "number", "mobile", "tel")):
-                    continue
-
-                if not isinstance(field_value, str | int):
-                    continue
-
-                raw_digits = re.sub(r"\D", "", str(field_value))
-                normalized_candidate = _normalize_booking_phone(str(field_value))
-
-                phone_checks[str(field_name)] = {
-                    "has_value": bool(raw_digits),
-                    "digit_count": len(raw_digits),
-                    "normalized_digit_count": len(normalized_candidate),
-                    "last_10_match": (
-                        len(normalized_candidate) >= 10
-                        and normalized_candidate[-10:] == normalized_phone[-10:]
-                    ),
-                    "exact_match": normalized_candidate == normalized_phone,
-                }
+                candidate_fields["phone"] = None
 
             candidate_id = str(getattr(candidate, "id", "") or "").strip()
+            valid_id = bool(candidate_id and candidate_id != "0")
+
+            candidate_checks = inspect_phone_fields(
+                candidate_fields,
+                normalized_phone,
+            )
+
+            card_report = {
+                "loaded": False,
+                "top_level_fields": [],
+                "phone_checks": {},
+            }
+
+            if valid_id and cards_checked < 10:
+                try:
+                    card_data = client.clients.get_card(candidate_id)
+                    cards_checked += 1
+
+                    if isinstance(card_data, dict):
+                        card_report = {
+                            "loaded": True,
+                            "top_level_fields": sorted(str(key) for key in card_data.keys()),
+                            "phone_checks": inspect_phone_fields(
+                                card_data,
+                                normalized_phone,
+                            ),
+                        }
+                    else:
+                        card_report["response_type"] = type(card_data).__name__
+
+                except Exception:
+                    cards_checked += 1
+                    card_report["loaded"] = False
+                    card_report["error"] = "Не удалось загрузить карточку"
+
+            elif valid_id:
+                cards_skipped += 1
 
             candidates_report.append(
                 {
-                    "client_id": (candidate_id if candidate_id and candidate_id != "0" else None),
+                    "client_id": candidate_id if valid_id else None,
                     "class_name": type(candidate).__name__,
-                    "field_names": sorted(str(key) for key in fields.keys()),
-                    "phone_checks": phone_checks,
+                    "field_names": sorted(str(key) for key in candidate_fields.keys()),
+                    "search_phone_checks": candidate_checks,
+                    "full_card": card_report,
                 }
             )
 
         exact_matches = sum(
             1
             for item in candidates_report
-            if any(check["exact_match"] for check in item["phone_checks"].values())
+            if any(check["exact_match"] for check in item["search_phone_checks"].values())
+            or any(check["exact_match"] for check in item["full_card"]["phone_checks"].values())
         )
 
         return jsonify(
@@ -401,6 +465,8 @@ def diagnostic_client_search():
                 "ok": True,
                 "search_results": len(found),
                 "exact_matches": exact_matches,
+                "cards_checked": cards_checked,
+                "cards_skipped": cards_skipped,
                 "candidates": candidates_report,
             }
         ), 200
