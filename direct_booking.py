@@ -615,7 +615,7 @@ def _create_and_confirm_client(
 
     clean_name = client_name.strip()
 
-    if len(clean_name) < 3:
+    if len(clean_name) < 2:
         raise ValueError("Проверьте имя клиента.")
 
     logger.info("[DIKIDI_CLIENT] creating_new_client")
@@ -807,7 +807,7 @@ def book_one(
     if not master_id or not date or not time_value:
         raise ValueError("Не хватает данных для записи.")
 
-    if len(client_name.strip()) < 3:
+    if len(client_name.strip()) < 2:
         raise ValueError("Проверьте имя клиента.")
 
     phone_digits = _normalize_booking_phone(client_phone)
