@@ -1869,6 +1869,10 @@ def run_bot():
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
+    # Не записываем URL HTTP-запросов: в Telegram API URL содержит токен.
+    for logger_name in ("httpx", "httpcore", "telegram.request"):
+        logging.getLogger(logger_name).setLevel(logging.WARNING)
+
     app = Application.builder().token(TELEGRAM_TOKEN).post_stop(_on_shutdown).build()
 
     if app.job_queue is not None:

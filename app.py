@@ -12,6 +12,10 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
+
+# Не записываем URL HTTP-запросов: в Telegram API URL содержит токен.
+for logger_name in ("httpx", "httpcore", "telegram.request"):
+    logging.getLogger(logger_name).setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 
 from flask import Flask, jsonify, request
