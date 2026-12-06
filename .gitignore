@@ -16,6 +16,7 @@ __pycache__/
 venv/
 
 # Резервные копии и временные файлы
+stats.json
 .backup/
 .neon
 node_modules/
