@@ -6,9 +6,8 @@ import logging
 import os
 import uuid
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
-from datetime import time as dtime
 from itertools import combinations
 
 from telegram import InlineKeyboardButton, Update
