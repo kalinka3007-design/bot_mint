@@ -1,4 +1,5 @@
 # bot.py
+import asyncio
 import datetime
 import logging
 import os
@@ -20,7 +21,7 @@ from telegram.ext import (
 )
 
 import stats_store
-from booking_service import close_booking_client
+from booking_service import close_booking_client, reconcile_deleted_bookings
 from content import (
     ABONEMENT_SECTIONS,
     ADDRESS_TEXT,
@@ -1884,6 +1885,18 @@ async def handle_message(update, context):
 # ==============================================
 
 
+async def _reconcile_deleted_bookings_job(context: ContextTypes.DEFAULT_TYPE):
+    """Проверяет удалённые записи, не блокируя Telegram event loop."""
+    try:
+        result = await asyncio.to_thread(reconcile_deleted_bookings)
+        if result.get("released"):
+            log.info("Проверка DiKidi: освобождено блокировок %s", result["released"])
+        if result.get("errors"):
+            log.warning("Проверка DiKidi: не удалось проверить блокировок %s", result["errors"])
+    except Exception as exc:
+        log.error("Ошибка фоновой проверки удалённых записей (%s)", type(exc).__name__)
+
+
 async def _on_shutdown(application):
     try:
         await dikidi.close()
@@ -1922,6 +1935,16 @@ def run_bot():
             log.info("Healthcheck DiKidi включён (раз в час)")
         except Exception:
             log.exception("Не удалось запустить healthcheck-job")
+
+        try:
+            app.job_queue.run_repeating(
+                _reconcile_deleted_bookings_job,
+                interval=60,
+                first=300,
+            )
+            log.info("Проверка удалённых записей DiKidi включена (раз в минуту)")
+        except Exception:
+            log.exception("Не удалось запустить проверку удалённых записей")
     else:
         log.warning(
             "job_queue недоступен — проверьте requirements.txt "

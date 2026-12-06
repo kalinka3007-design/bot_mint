@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS booking_slot_locks (
     status TEXT NOT NULL
         CHECK (status IN ('processing', 'confirmed', 'uncertain')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    record_id TEXT,
+    missing_since TIMESTAMPTZ,
     CHECK (start_minute >= 0),
     CHECK (end_minute <= 1440),
     CHECK (start_minute < end_minute)
@@ -52,6 +54,29 @@ CREATE TABLE IF NOT EXISTS booking_slot_locks (
 
 CREATE INDEX IF NOT EXISTS idx_booking_slot_locks_lookup
     ON booking_slot_locks (master_id, booking_date, status);
+
+ALTER TABLE booking_slot_locks
+    ADD COLUMN IF NOT EXISTS record_id TEXT;
+
+ALTER TABLE booking_slot_locks
+    ADD COLUMN IF NOT EXISTS missing_since TIMESTAMPTZ;
+
+-- Успешные элементы частично выполненных заявок тоже считаются подтверждёнными.
+UPDATE booking_slot_locks AS lock_row
+SET record_id = result.item->>'record_id',
+    status = 'confirmed'
+FROM booking_attempts AS attempt
+CROSS JOIN LATERAL jsonb_array_elements(attempt.results) AS result(item)
+WHERE lock_row.attempt_id = attempt.attempt_id
+  AND lock_row.status IN ('confirmed', 'uncertain')
+  AND lock_row.record_id IS NULL
+  AND COALESCE((result.item->>'success')::boolean, FALSE)
+  AND NULLIF(result.item->>'record_id', '') IS NOT NULL
+  AND lock_row.master_id = result.item->>'master_id'
+  AND lock_row.booking_date = (result.item->>'date')::date
+  AND lock_row.start_minute =
+      split_part(result.item->>'time', ':', 1)::integer * 60
+      + split_part(result.item->>'time', ':', 2)::integer;
 """
 
 
@@ -397,6 +422,125 @@ def finish_attempt(
             """,
             (status, attempt_id),
         )
+
+        # Даже если вся заявка частично неуспешна, успешные записи
+        # получают отдельный статус confirmed и могут проверяться в DiKidi.
+        for item in results:
+            if not item.get("success") or not item.get("record_id"):
+                continue
+
+            booking_day = date.fromisoformat(str(item["date"]))
+            booking_time = datetime.strptime(str(item["time"])[:5], "%H:%M").time()
+            start_minute = booking_time.hour * 60 + booking_time.minute
+
+            conn.execute(
+                """
+                UPDATE booking_slot_locks
+                SET record_id = %s,
+                    missing_since = NULL,
+                    status = 'confirmed'
+                WHERE attempt_id = %s
+                  AND master_id = %s
+                  AND booking_date = %s
+                  AND start_minute = %s
+                  AND status IN ('confirmed', 'uncertain')
+                """,
+                (
+                    str(item["record_id"]),
+                    attempt_id,
+                    str(item["master_id"]),
+                    booking_day,
+                    start_minute,
+                ),
+            )
+
+
+def get_reconciliation_candidates(limit: int = 500) -> list[dict[str, Any]]:
+    """Возвращает подтверждённые блокировки с известным ID записи DiKidi."""
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 5000:
+        raise ValueError("Некорректный лимит проверки записей")
+
+    init_db()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, attempt_id, record_id, master_id, booking_date
+            FROM booking_slot_locks
+            WHERE status = 'confirmed'
+              AND record_id IS NOT NULL
+            ORDER BY booking_date, id
+            LIMIT %s
+            """,
+            (limit,),
+        ).fetchall()
+
+    return [
+        {
+            "lock_id": int(row[0]),
+            "attempt_id": str(row[1]),
+            "record_id": str(row[2]),
+            "master_id": str(row[3]),
+            "booking_date": row[4],
+        }
+        for row in rows
+    ]
+
+
+def update_record_presence(
+    lock_id: int,
+    record_id: str,
+    *,
+    present: bool,
+) -> str:
+    """Снимает блокировку только после пяти минут подтверждённого отсутствия записи."""
+    init_db()
+
+    with _connect() as conn:
+        if present:
+            conn.execute(
+                """
+                UPDATE booking_slot_locks
+                SET missing_since = NULL
+                WHERE id = %s
+                  AND record_id = %s
+                  AND status = 'confirmed'
+                """,
+                (lock_id, str(record_id)),
+            )
+            return "present"
+
+        row = conn.execute(
+            """
+            UPDATE booking_slot_locks
+            SET missing_since = COALESCE(missing_since, NOW())
+            WHERE id = %s
+              AND record_id = %s
+              AND status = 'confirmed'
+            RETURNING missing_since <= NOW() - INTERVAL '5 minutes'
+            """,
+            (lock_id, str(record_id)),
+        ).fetchone()
+
+        if row is None:
+            return "not_found"
+
+        if not row[0]:
+            return "waiting"
+
+        deleted = conn.execute(
+            """
+            DELETE FROM booking_slot_locks
+            WHERE id = %s
+              AND record_id = %s
+              AND status = 'confirmed'
+              AND missing_since <= NOW() - INTERVAL '5 minutes'
+            RETURNING id
+            """,
+            (lock_id, str(record_id)),
+        ).fetchone()
+
+        return "released" if deleted is not None else "not_found"
 
 
 def get_attempt(attempt_id: str) -> dict[str, Any] | None:

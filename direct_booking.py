@@ -232,6 +232,30 @@ def _parse_booking_records(payload: dict[str, Any]):
     if not isinstance(payload, dict):
         raise RuntimeError("DiKidi вернул некорректный журнал записей.")
 
+    journal_data = None
+    for root_key in ("masters", "master"):
+        root = payload.get(root_key)
+        if (
+            isinstance(root, dict)
+            and isinstance(root.get("records"), dict)
+            and isinstance(root["records"].get("data"), dict)
+        ):
+            journal_data = root["records"]["data"]
+            break
+
+    if journal_data is None:
+        raise RuntimeError("DiKidi вернул неполный журнал записей.")
+
+    for master_dates in journal_data.values():
+        if not isinstance(master_dates, dict):
+            raise RuntimeError("DiKidi вернул неполную структуру журнала.")
+        for appointments in master_dates.values():
+            if not isinstance(appointments, dict):
+                raise RuntimeError("DiKidi вернул неполную структуру журнала.")
+            for record in appointments.values():
+                if not isinstance(record, dict) or not record.get("id"):
+                    raise RuntimeError("DiKidi вернул неполную запись журнала.")
+
     for root_key in ("masters", "master"):
         root = payload.get(root_key)
         if not isinstance(root, dict):

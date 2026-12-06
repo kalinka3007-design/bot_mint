@@ -9,6 +9,8 @@ from booking_guard import (
     SlotConflictError,
     create_attempt,
     finish_attempt,
+    get_reconciliation_candidates,
+    update_record_presence,
 )
 from direct_booking import book_one, create_direct_booking_client
 
@@ -16,6 +18,7 @@ log = logging.getLogger(__name__)
 
 _client = None
 _client_lock = threading.Lock()
+_reconcile_lock = threading.Lock()
 
 
 @dataclass
@@ -236,6 +239,86 @@ def execute_registered_booking(
         )
 
     return operation
+
+
+def reconcile_deleted_bookings() -> dict[str, int | bool]:
+    """
+    Проверяет подтверждённые записи по журналу DiKidi.
+
+    Если запись отсутствует в успешных проверках не менее пяти минут,
+    её локальная блокировка снимается. Ошибки и неполные ответы ничего
+    не разблокируют.
+    """
+    if not _reconcile_lock.acquire(blocking=False):
+        return {"skipped": True, "checked": 0, "released": 0, "errors": 0}
+
+    checked = 0
+    released = 0
+    errors = 0
+
+    try:
+        candidates = get_reconciliation_candidates()
+        if not candidates:
+            return {"skipped": False, "checked": 0, "released": 0, "errors": 0}
+
+        client = _get_client()
+        by_date: dict[str, list[dict[str, Any]]] = {}
+
+        for item in candidates:
+            day = str(item["booking_date"])
+            by_date.setdefault(day, []).append(item)
+
+        for day, day_items in by_date.items():
+            try:
+                records = client.appointments.get_records(day, day)
+                if not isinstance(records, (list, tuple)):
+                    raise RuntimeError("DiKidi returned an incomplete journal result")
+
+                record_ids = set()
+                for record in records:
+                    record_id = getattr(record, "id", None)
+                    if record_id is None or not str(record_id).strip():
+                        raise RuntimeError("DiKidi returned a record without an ID")
+                    record_ids.add(str(record_id))
+
+            except Exception as exc:
+                log.warning(
+                    "Не удалось безопасно проверить журнал DiKidi за дату %s (%s)",
+                    day,
+                    type(exc).__name__,
+                )
+                errors += len(day_items)
+                continue
+
+            for item in day_items:
+                checked += 1
+                try:
+                    state = update_record_presence(
+                        item["lock_id"],
+                        item["record_id"],
+                        present=item["record_id"] in record_ids,
+                    )
+                    if state == "released":
+                        released += 1
+                except Exception as exc:
+                    log.warning(
+                        "Не удалось обновить блокировку записи (%s)",
+                        type(exc).__name__,
+                    )
+                    errors += 1
+
+        if released:
+            log.info("Освобождено блокировок после подтверждённого удаления: %s", released)
+
+        return {
+            "skipped": False,
+            "checked": checked,
+            "released": released,
+            "errors": errors,
+        }
+
+    finally:
+        _reconcile_lock.release()
 
 
 def execute_booking(

@@ -253,3 +253,120 @@ def test_lock_client_phone_rejects_invalid_phone_before_connecting(monkeypatch):
     with pytest.raises(ValueError, match="некорректный номер"):
         with guard.lock_client_phone("12345"):
             pass
+
+
+def test_get_reconciliation_candidates_returns_confirmed_records(monkeypatch):
+    class FakeCursor:
+        def fetchall(self):
+            return [(7, "attempt-1", "record-1", "master-1", date(2026, 12, 10))]
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            assert "status = 'confirmed'" in query
+            assert "record_id IS NOT NULL" in query
+            assert params == (500,)
+            return FakeCursor()
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    assert guard.get_reconciliation_candidates() == [
+        {
+            "lock_id": 7,
+            "attempt_id": "attempt-1",
+            "record_id": "record-1",
+            "master_id": "master-1",
+            "booking_date": date(2026, 12, 10),
+        }
+    ]
+
+
+def test_update_record_presence_resets_missing_timer(monkeypatch):
+    captured = {}
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            captured["query"] = query
+            captured["params"] = params
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    result = guard.update_record_presence(7, "record-1", present=True)
+
+    assert result == "present"
+    assert "missing_since = NULL" in captured["query"]
+    assert captured["params"] == (7, "record-1")
+
+
+def test_update_record_presence_waits_five_minutes_before_release(monkeypatch):
+    calls = []
+
+    class FakeCursor:
+        def fetchone(self):
+            return (False,)
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            calls.append(query)
+            if "RETURNING missing_since <=" in query:
+                return FakeCursor()
+            raise AssertionError("Deletion must not run before five minutes")
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    assert guard.update_record_presence(7, "record-1", present=False) == "waiting"
+    assert len(calls) == 1
+    assert "INTERVAL '5 minutes'" in calls[0]
+
+
+def test_update_record_presence_releases_after_five_minutes(monkeypatch):
+    calls = []
+
+    class FakeCursor:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            calls.append(query)
+            if "RETURNING missing_since <=" in query:
+                return FakeCursor((True,))
+            if query.lstrip().startswith("DELETE"):
+                return FakeCursor((7,))
+            raise AssertionError("Unexpected SQL")
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    assert guard.update_record_presence(7, "record-1", present=False) == "released"
+    assert len(calls) == 2
+    assert all("INTERVAL '5 minutes'" in query for query in calls)

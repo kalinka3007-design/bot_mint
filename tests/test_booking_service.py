@@ -265,3 +265,68 @@ def test_empty_booking_list_is_not_confirmed(monkeypatch):
     assert result.total == 0
     assert result.final_status != "confirmed"
     assert finish_calls[0][1] != "confirmed"
+
+
+def test_reconcile_deleted_bookings_checks_records_and_preserves_present_locks(monkeypatch):
+    candidates = [
+        {"lock_id": 1, "record_id": "record-present", "booking_date": "2026-12-10"},
+        {"lock_id": 2, "record_id": "record-deleted", "booking_date": "2026-12-10"},
+    ]
+    updates = []
+
+    class FakeAppointments:
+        def get_records(self, date_from, date_to):
+            assert date_from == date_to == "2026-12-10"
+            return [SimpleNamespace(id="record-present")]
+
+    monkeypatch.setattr(service, "get_reconciliation_candidates", lambda: candidates)
+    monkeypatch.setattr(
+        service,
+        "update_record_presence",
+        lambda lock_id, record_id, *, present: updates.append(
+            (lock_id, record_id, present)
+        ) or ("present" if present else "waiting"),
+    )
+    monkeypatch.setattr(
+        service,
+        "_get_client",
+        lambda: SimpleNamespace(appointments=FakeAppointments()),
+    )
+
+    result = service.reconcile_deleted_bookings()
+
+    assert result == {"skipped": False, "checked": 2, "released": 0, "errors": 0}
+    assert updates == [
+        (1, "record-present", True),
+        (2, "record-deleted", False),
+    ]
+
+
+def test_reconcile_deleted_bookings_does_not_unlock_on_journal_error(monkeypatch):
+    candidates = [
+        {"lock_id": 1, "record_id": "record-1", "booking_date": "2026-12-10"}
+    ]
+    updates = []
+
+    class FakeAppointments:
+        def get_records(self, date_from, date_to):
+            raise RuntimeError("API unavailable")
+
+    monkeypatch.setattr(service, "get_reconciliation_candidates", lambda: candidates)
+    monkeypatch.setattr(
+        service,
+        "update_record_presence",
+        lambda *args, **kwargs: updates.append((args, kwargs)),
+    )
+    monkeypatch.setattr(
+        service,
+        "_get_client",
+        lambda: SimpleNamespace(appointments=FakeAppointments()),
+    )
+
+    result = service.reconcile_deleted_bookings()
+
+    assert result["checked"] == 0
+    assert result["released"] == 0
+    assert result["errors"] == 1
+    assert updates == []

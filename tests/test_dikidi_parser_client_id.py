@@ -95,3 +95,10 @@ def test_client_id_in_record_root_client_object():
 
     assert len(records) == 1
     assert records[0].client_id == "client-123"
+
+
+def test_incomplete_journal_payload_is_rejected():
+    import pytest
+
+    with pytest.raises(RuntimeError, match="неполный журнал"):
+        booking._parse_booking_records({"unexpected": {}})
