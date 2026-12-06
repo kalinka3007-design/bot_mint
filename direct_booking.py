@@ -835,7 +835,7 @@ def book_one(
     if (
         not 2 <= len(normalized_name) <= 80
         or re.fullmatch(
-            r"[^\\W\\d_]+(?:[ '-][^\\W\\d_]+)*",
+            r"[^\W\d_]+(?:[ '-][^\W\d_]+)*",
             normalized_name,
             flags=re.UNICODE,
         )
