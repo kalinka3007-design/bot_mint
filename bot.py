@@ -1736,6 +1736,7 @@ async def handle_message(update, context):
     awaiting = context.user_data.get("awaiting")
     if awaiting == "client_name":
         name, phone = _parse_booking_contact_message(user_text)
+        phone = phone or context.user_data.get("client_phone")
 
         if name:
             context.user_data["client_name"] = name
