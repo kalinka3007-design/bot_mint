@@ -831,8 +831,18 @@ def book_one(
     if not master_id or not date or not time_value:
         raise ValueError("Не хватает данных для записи.")
 
-    if len(client_name.strip()) < 2:
+    normalized_name = " ".join(client_name.split())
+    if (
+        not 2 <= len(normalized_name) <= 80
+        or re.fullmatch(
+            r"[^\\W\\d_]+(?:[ '-][^\\W\\d_]+)*",
+            normalized_name,
+            flags=re.UNICODE,
+        )
+        is None
+    ):
         raise ValueError("Проверьте имя клиента.")
+    client_name = normalized_name
 
     phone_digits = _normalize_booking_phone(client_phone)
 
