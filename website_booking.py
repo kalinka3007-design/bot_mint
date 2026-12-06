@@ -114,6 +114,22 @@ def _duration(value: Any) -> int:
     return value
 
 
+def _normalize_russian_phone(value: str) -> str:
+    """Нормализует российский телефон к формату +7XXXXXXXXXX."""
+    digits = re.sub(r"\D", "", value or "")
+
+    if len(digits) == 10:
+        digits = "7" + digits
+    elif len(digits) == 11 and digits.startswith("8"):
+        digits = "7" + digits[1:]
+    elif len(digits) == 11 and digits.startswith("7"):
+        pass
+    else:
+        raise WebsiteBookingError("Укажите российский номер телефона.")
+
+    return "+" + digits
+
+
 def _normalize_time(value: Any) -> str | None:
     """Понимает HH:MM и дату со временем из ответа DiKidi."""
 
@@ -717,11 +733,7 @@ def submit_website_booking(
     if not isinstance(client_phone, str):
         raise WebsiteBookingError("Укажите номер телефона.")
 
-    client_phone = client_phone.strip()
-    phone_digits = re.sub(r"\D", "", client_phone)
-
-    if not 7 <= len(phone_digits) <= 15:
-        raise WebsiteBookingError("Проверьте номер телефона.")
+    client_phone = _normalize_russian_phone(client_phone)
 
     if consent is not True:
         raise WebsiteBookingError("Для записи необходимо согласие на обработку данных.")

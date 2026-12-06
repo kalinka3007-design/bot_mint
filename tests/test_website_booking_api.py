@@ -1,4 +1,6 @@
 import app as flask_app
+import pytest
+import website_booking
 
 ORIGIN = "https://taplink.cc"
 
@@ -177,3 +179,21 @@ def test_submit_route_converts_booking_error_to_http_status(monkeypatch):
 
     assert response.status_code == 409
     assert response.get_json()["error"] == "Время заняли"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("+7 (999) 123-45-67", "+79991234567"),
+        ("8 999 123 45 67", "+79991234567"),
+        ("9991234567", "+79991234567"),
+    ],
+)
+def test_website_phone_normalization(value, expected):
+    assert website_booking._normalize_russian_phone(value) == expected
+
+
+@pytest.mark.parametrize("value", ["12345", "+1 202 555 0100", "999123456789"])
+def test_website_rejects_non_russian_or_invalid_phone(value):
+    with pytest.raises(website_booking.WebsiteBookingError):
+        website_booking._normalize_russian_phone(value)

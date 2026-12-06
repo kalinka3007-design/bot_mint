@@ -30,7 +30,7 @@ stats = {
         "dates_shown": 0,  # _render_dates отработал
         "times_shown": 0,  # slot:date:* (показали времена)
         "time_clicked": 0,  # slot:time:* (выбрали конкретное время)
-        "no_slots_14days": 0,  # «окон нет за 14 дней»
+        "no_slots_30days": 0,  # «окон нет за 30 дней»
         # --- 4hands ---
         "4hands_used": 0,  # открыли ветку «4 руки»
         "4hands_completed": 0,  # дошли до подтверждения
@@ -98,6 +98,8 @@ def load() -> None:
         if isinstance(saved.get("funnel"), dict):
             for k in stats["funnel"]:
                 v = saved["funnel"].get(k)
+                if k == "no_slots_30days" and v is None:
+                    v = saved["funnel"].get("no_slots_14days")
                 if isinstance(v, int) and v >= 0:
                     stats["funnel"][k] = v
         if isinstance(saved.get("categories"), dict):

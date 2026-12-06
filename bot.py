@@ -167,7 +167,7 @@ def build_report():
         f"• Дошли до услуги: {f['service']}",
         f"• Выбрали мастера для услуги: {f['masters_for_service']}",
         f"• Увидели список дат: {f['dates_shown']}",
-        f"•   → «Окон нет за 14 дней»: {f['no_slots_14days']}",
+        f"•   → «Окон нет за 30 дней»: {f['no_slots_30days']}",
         f"• Увидели времена: {f['times_shown']}",
         f"•   → Выбрали время: {f['time_clicked']}",
         "",

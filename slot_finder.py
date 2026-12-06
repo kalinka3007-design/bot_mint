@@ -1205,7 +1205,7 @@ async def slot_msrv_choose_master(update: Update, context: ContextTypes.DEFAULT_
 
 
 # ==============================================
-# НОВАЯ ВЕТКА: УСЛУГА → 14 ДНЕЙ
+# НОВАЯ ВЕТКА: УСЛУГА → 30 ДНЕЙ
 # ==============================================
 
 
@@ -1711,6 +1711,9 @@ async def _ask_client_and_book(
     booking_kind: str = "regular",
 ):
     """Сохраняет список записей в state и запускает сбор имени."""
+    # Контакты предыдущей попытки не должны попасть в новую заявку.
+    context.user_data.pop("client_name", None)
+    context.user_data.pop("client_phone", None)
     context.user_data["pending_bookings"] = bookings
     context.user_data["pending_booking_kind"] = booking_kind
     context.user_data["pending_booking_attempt_id"] = uuid.uuid4().hex
