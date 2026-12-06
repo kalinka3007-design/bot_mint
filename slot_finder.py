@@ -6,7 +6,8 @@ import logging
 import os
 import uuid
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from datetime import time as dtime
 from itertools import combinations
 
@@ -23,8 +24,9 @@ log = logging.getLogger(__name__)
 
 SLOT_FINDER_PREFIX = "slot:"
 COMPANY_ID = os.getenv("DIKIDI_COMPANY_ID", "1330084")
-DAYS_AHEAD = 14
-MAX_DATES = 5
+DAYS_AHEAD = 30
+MAX_DATES = 10
+STUDIO_TIMEZONE = ZoneInfo("Europe/Moscow")
 MAX_CALLBACK_LEN = 60
 MASTER_ORDER = ["Алла", "Мария", "Алёна", "Римма", "Зульфия"]
 PREP_SECTIONS = ("epilation", "laser", "depilation")
@@ -204,6 +206,11 @@ def _clear_4h_state(user_data: dict):
         user_data.pop(k, None)
 
 
+def _moscow_today() -> date:
+    """Текущая календарная дата студии."""
+    return datetime.now(STUDIO_TIMEZONE).date()
+
+
 # ==============================================
 # ХЕЛПЕРЫ — поиск слотов
 # ==============================================
@@ -211,7 +218,7 @@ def _clear_4h_state(user_data: dict):
 
 async def _check_days(service_ids, master_id, days_ahead=DAYS_AHEAD):
     """Возвращает (found_days, had_error). service_ids: str | list[str]."""
-    today = date.today()
+    today = _moscow_today()
     had_error = False
 
     async def check(day):
@@ -230,11 +237,17 @@ async def _check_days(service_ids, master_id, days_ahead=DAYS_AHEAD):
     return found[:MAX_DATES], had_error
 
 
-async def _masters_for_service(sid: str) -> dict[str, str]:
+async def _masters_for_service(
+    sid: str,
+    *,
+    raise_on_error: bool = False,
+) -> dict[str, str]:
     try:
         masters = await dikidi.get_masters()
     except DikidiError as e:
         log.warning("masters for service: %s", e)
+        if raise_on_error:
+            raise
         return {}
 
     async def has_service(mid: str) -> bool:
@@ -246,6 +259,8 @@ async def _masters_for_service(sid: str) -> dict[str, str]:
             return False
         except DikidiError as e:
             log.warning("check master %s for service %s: %s", mid, sid, e)
+            if raise_on_error:
+                raise
             return False
 
     results = await asyncio.gather(*(has_service(mid) for mid in masters))
@@ -441,7 +456,11 @@ def _diversify_slots(options: list[dict]) -> list[dict]:
 
 
 async def _4h_search(base_sid: str) -> tuple[list[dict], str | None, int]:
-    masters = await _masters_for_service(base_sid)
+    try:
+        masters = await _masters_for_service(base_sid, raise_on_error=True)
+    except DikidiError:
+        return [], "dikidi_error", 0
+
     if len(masters) < 2:
         return [], "not_enough_masters", 0
 
@@ -465,6 +484,8 @@ async def _4h_search(base_sid: str) -> tuple[list[dict], str | None, int]:
 
     options.sort(key=lambda o: (o["date"], o["time"]))
     options = options[:MAX_4H_OPTIONS]
+    if not options and (err1 or err2):
+        return [], "dikidi_error", days
     return options, None, days
 
 
@@ -506,7 +527,8 @@ async def slot_4h_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _render_4h_no_options(update, context, virtual_code, "not_enough_masters")
         return
     if not options:
-        await _render_4h_no_options(update, context, virtual_code, "no_slots")
+        reason = "dikidi_error" if error == "dikidi_error" else "no_slots"
+        await _render_4h_no_options(update, context, virtual_code, reason)
         return
 
     context.user_data["4h_all_options"] = options
@@ -694,6 +716,11 @@ async def _render_4h_no_options(
             "⚠️ Сейчас недостаточно мастеров, которые выполняют эту услугу.\n\n"
             "Напишите администратору — он подскажет, как организовать процедуру."
         )
+    elif reason == "dikidi_error":
+        body = (
+            "⚠️ Сейчас не удалось получить расписание DiKidi.\n\n"
+            "Это не означает, что свободных окон нет. Попробуйте повторить поиск чуть позже."
+        )
     elif virtual_code == "4hands_3h":
         body = (
             "⚠️ На 3 часа не нашлось времени, когда два мастера свободны одновременно.\n\n"
@@ -707,6 +734,10 @@ async def _render_4h_no_options(
         )
 
     rows = []
+    if reason == "dikidi_error":
+        rows.append(
+            [InlineKeyboardButton("🔄 Повторить поиск", callback_data=f"slot:4h_start:{virtual_code}")]
+        )
     if virtual_code == "4hands_3h" and reason == "no_slots":
         rows.append(
             [
@@ -1315,11 +1346,11 @@ async def _render_dates(
         return
 
     if not days:
-        stats_store.bump("funnel.no_slots_14days")
+        stats_store.bump("funnel.no_slots_30days")
         stats_store.save()
         text = (
             f"{header}\n\n"
-            "⚠️ На ближайшие 14 дней свободных окон нет.\n\n"
+            "⚠️ На ближайшие 30 дней свободных окон нет.\n\n"
             "Можно попробовать другого мастера — у него может быть другое расписание."
         )
         rows.append(
@@ -1340,7 +1371,7 @@ async def _render_dates(
         for d, _ in days
     ]
     if len(days) < MAX_DATES:
-        text = f"{header}\n\nВыберите дату:\n\nНа ближайшие 14 дней больше окон нет."
+        text = f"{header}\n\nВыберите дату:\n\nНа ближайшие 30 дней больше окон нет."
     else:
         text = f"{header}\n\nВыберите дату:"
 
