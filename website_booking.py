@@ -730,7 +730,7 @@ def submit_website_booking(
     if (
         not 2 <= len(client_name) <= 80
         or re.fullmatch(
-            r"[^\\W\\d_]+(?:[ '-][^\\W\\d_]+)*",
+            r"[^\W\d_]+(?:[ '-][^\W\d_]+)*",
             client_name,
             flags=re.UNICODE,
         )
