@@ -281,43 +281,9 @@ async def _masters_for_service(
     return {mid: name for (mid, name), ok in zip(masters.items(), results, strict=False) if ok}
 
 
-async def _master_service_matrix(service_ids: set[str]) -> dict[str, dict]:
-    """Вернуть мастеров и наборы услуг, которые каждый из них выполняет."""
-    try:
-        masters = await dikidi.get_masters()
-    except DikidiError as e:
-        log.warning("master service matrix: %s", e)
-        return {}
-
-    async def load(mid: str, name: str):
-        try:
-            cats = await dikidi.get_service_categories(mid)
-        except DikidiError as e:
-            log.warning("master %s service matrix: %s", mid, e)
-            return mid, name, set()
-        available = set()
-        for cat in cats.values():
-            available.update(str(service_id) for service_id in cat.get("services", {}))
-        return mid, name, available.intersection(service_ids)
-
-    loaded = await asyncio.gather(*(load(mid, name) for mid, name in masters.items()))
-    return {mid: {"name": name, "service_ids": available} for mid, name, available in loaded}
-
-
 def _service_category(sid: str) -> str:
     path = SERVICE_PATH.get(sid)
     return path[1] if path else "other"
-
-
-def _service_entry(sid: str) -> dict:
-    service = SERVICE_BY_ID[sid]
-    return {
-        "service_id": sid,
-        "name": service["name"],
-        "price": service.get("price", ""),
-        "time": service.get("duration"),
-        "parent_code": _service_category(sid),
-    }
 
 
 def _prep_and_abonement_rows(sid: str) -> list:
