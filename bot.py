@@ -444,21 +444,6 @@ def get_parent_short_name(parent_code):
     }.get(parent_code, parent_code)
 
 
-def _back_title_for(code):
-    return {
-        "epilation": "выбору длительности",
-        "laser": "выбору зоны",
-        "depilation": "выбору зоны",
-        "body": "выбору процедуры",
-        "cosmetology": "эстетике лица",
-    }.get(code, "назад")
-
-
-# ==============================================
-# УВЕДОМЛЕНИЯ АДМИНУ
-# ==============================================
-
-
 async def notify_admin(update, context, tag="", extra=""):
     if not ADMIN_ID:
         return False
@@ -1810,13 +1795,12 @@ async def handle_message(update, context):
 
     if any(k in text_lower for k in ["акции", "скидки", "бонусы"]):
         keyboard = [
-            [InlineKeyboardButton("⭐ Отзывы и бонусы", callback_data="promo:review")],
+            [InlineKeyboardButton("⭐ Бонусы за отзыв", callback_data="promo:review")],
             [InlineKeyboardButton("✨ Знакомство с мастером", callback_data="promo:new")],
             [InlineKeyboardButton("📦 Абонементы", callback_data="promo:subscriptions")],
-            [InlineKeyboardButton("💰 Мои бонусы", callback_data="promo:bonus")],
+            [InlineKeyboardButton("💰 Проверить баланс бонусов", callback_data="promo:bonus")],
             [InlineKeyboardButton("🎁 Подарочный сертификат", callback_data="promo:certificate")],
             [InlineKeyboardButton("👯 Приведи подругу", callback_data="promo:friend")],
-            [InlineKeyboardButton("📢 Другие акции", callback_data="promo:other")],
             [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
         await update.message.reply_text(
