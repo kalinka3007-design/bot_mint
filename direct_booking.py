@@ -713,33 +713,6 @@ def _create_and_confirm_client(
     )
 
 
-def _resolve_booking_client(
-    client: DirectBookingClient,
-    client_name: str,
-    client_phone: str,
-) -> Any:
-    """
-    Возвращает подтверждённую карточку клиента.
-
-    Сначала ищет существующую карточку.
-    Создаёт новую только при отсутствии точного совпадения.
-    """
-
-    existing = _find_existing_client(
-        client,
-        client_phone,
-    )
-
-    if existing is not None:
-        return existing
-
-    return _create_and_confirm_client(
-        client,
-        client_name,
-        client_phone,
-    )
-
-
 def _verify_saved_record(
     client: DirectBookingClient,
     record_id: str,
