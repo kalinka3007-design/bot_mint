@@ -265,7 +265,7 @@ def reconcile_deleted_bookings() -> dict[str, int | bool]:
         by_date: dict[str, list[dict[str, Any]]] = {}
 
         for item in candidates:
-            day = str(item["booking_date"])
+            day = str(item["record_date"])
             by_date.setdefault(day, []).append(item)
 
         for day, day_items in by_date.items():

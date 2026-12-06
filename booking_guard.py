@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS booking_slot_locks (
         CHECK (status IN ('processing', 'confirmed', 'uncertain')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     record_id TEXT,
+    record_date DATE,
     missing_since TIMESTAMPTZ,
     CHECK (start_minute >= 0),
     CHECK (end_minute <= 1440),
@@ -59,11 +60,15 @@ ALTER TABLE booking_slot_locks
     ADD COLUMN IF NOT EXISTS record_id TEXT;
 
 ALTER TABLE booking_slot_locks
+    ADD COLUMN IF NOT EXISTS record_date DATE;
+
+ALTER TABLE booking_slot_locks
     ADD COLUMN IF NOT EXISTS missing_since TIMESTAMPTZ;
 
 -- Успешные элементы частично выполненных заявок тоже считаются подтверждёнными.
 UPDATE booking_slot_locks AS lock_row
 SET record_id = result.item->>'record_id',
+    record_date = (result.item->>'date')::date,
     status = 'confirmed'
 FROM booking_attempts AS attempt
 CROSS JOIN LATERAL jsonb_array_elements(attempt.results) AS result(item)
@@ -73,10 +78,18 @@ WHERE lock_row.attempt_id = attempt.attempt_id
   AND COALESCE((result.item->>'success')::boolean, FALSE)
   AND NULLIF(result.item->>'record_id', '') IS NOT NULL
   AND lock_row.master_id = result.item->>'master_id'
-  AND lock_row.booking_date = (result.item->>'date')::date
-  AND lock_row.start_minute =
-      split_part(result.item->>'time', ':', 1)::integer * 60
-      + split_part(result.item->>'time', ':', 2)::integer;
+  AND (
+      (
+          lock_row.booking_date = (result.item->>'date')::date
+          AND lock_row.start_minute =
+              split_part(result.item->>'time', ':', 1)::integer * 60
+              + split_part(result.item->>'time', ':', 2)::integer
+      )
+      OR (
+          lock_row.booking_date = (result.item->>'date')::date + 1
+          AND lock_row.start_minute = 0
+      )
+  );
 """
 
 
@@ -437,20 +450,25 @@ def finish_attempt(
                 """
                 UPDATE booking_slot_locks
                 SET record_id = %s,
+                    record_date = %s,
                     missing_since = NULL,
                     status = 'confirmed'
                 WHERE attempt_id = %s
                   AND master_id = %s
-                  AND booking_date = %s
-                  AND start_minute = %s
+                  AND (
+                      (booking_date = %s AND start_minute = %s)
+                      OR (booking_date = %s + 1 AND start_minute = 0)
+                  )
                   AND status IN ('confirmed', 'uncertain')
                 """,
                 (
                     str(item["record_id"]),
+                    booking_day,
                     attempt_id,
                     str(item["master_id"]),
                     booking_day,
                     start_minute,
+                    booking_day,
                 ),
             )
 
@@ -465,7 +483,7 @@ def get_reconciliation_candidates(limit: int = 500) -> list[dict[str, Any]]:
     with _connect() as conn:
         rows = conn.execute(
             """
-            SELECT id, attempt_id, record_id, master_id, booking_date
+            SELECT id, attempt_id, record_id, master_id, record_date
             FROM booking_slot_locks
             WHERE status = 'confirmed'
               AND record_id IS NOT NULL
@@ -481,7 +499,7 @@ def get_reconciliation_candidates(limit: int = 500) -> list[dict[str, Any]]:
             "attempt_id": str(row[1]),
             "record_id": str(row[2]),
             "master_id": str(row[3]),
-            "booking_date": row[4],
+            "record_date": row[4],
         }
         for row in rows
     ]

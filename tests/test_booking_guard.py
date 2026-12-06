@@ -32,7 +32,7 @@ def test_exact_duration_creates_correct_interval():
     assert entries == [
         {
             "master_id": "master_1",
-            "booking_date": date(2026, 12, 10),
+            "record_date": date(2026, 12, 10),
             "start_minute": 600,
             "end_minute": 690,
         }
