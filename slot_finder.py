@@ -135,10 +135,18 @@ def _sort_masters(masters: dict[str, str]):
 def _filter_node(node: dict, dikidi_ids: set[str]) -> dict | None:
     new = dict(node)
     if "services" in node:
+        # Комплексы лазерной эпиляции не всегда приходят в списке
+        # категорий конкретного мастера, хотя их можно проверить через
+        # штатный поиск свободных окон по ID услуги.
+        keep_laser_complex = node.get("code") == "laser_complex"
         services = [
             s
             for s in node["services"]
-            if not s.get("virtual") and service_id_from_url(s.get("url", "")) in dikidi_ids
+            if not s.get("virtual")
+            and (
+                keep_laser_complex
+                or service_id_from_url(s.get("url", "")) in dikidi_ids
+            )
         ]
         if services:
             new["services"] = services
@@ -794,7 +802,7 @@ async def slot_show_masters(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await safe_edit(
         q,
         context,
-        hp("📅 Хочу записаться → Мастера", "👩 Выбери специалиста:"),
+        hp("📅 Запись → Мастера", "👩 Выбери специалиста:"),
         kb(*rows),
     )
 
@@ -884,7 +892,7 @@ async def _render_categories(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await safe_edit(
         q,
         context,
-        hp(f"📅 Хочу записаться → {name}", f"👩 {name}\n\nВыберите тип услуги:"),
+        hp(f"📅 Запись → {name}", f"👩 {name}\n\nВыберите тип услуги:"),
         kb(*rows),
     )
 
@@ -934,7 +942,7 @@ async def slot_show_category(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await safe_edit(
         q,
         context,
-        hp(f"📅 Хочу записаться → {name} → {cat['title']}", f"{cat['title']}\n\n{hint}"),
+        hp(f"📅 Запись → {name} → {cat['title']}", f"{cat['title']}\n\n{hint}"),
         kb(*rows),
     )
 
@@ -974,7 +982,7 @@ async def slot_show_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
             q,
             context,
             hp(
-                f"📅 Хочу записаться → {name} → {parent['title']} → {sub['title']}",
+                f"📅 Запись → {name} → {parent['title']} → {sub['title']}",
                 f"{sub['title']}\n\nВыберите раздел:",
             ),
             kb(*rows),
@@ -1065,7 +1073,7 @@ async def _render_services(
         text += f"{description}\n\n"
     text += "Выберите услугу:"
 
-    await safe_edit(q, context, hp(f"📅 Хочу записаться → {name} → {breadcrumb}", text), kb(*rows))
+    await safe_edit(q, context, hp(f"📅 Запись → {name} → {breadcrumb}", text), kb(*rows))
 
 
 # ==============================================
@@ -1127,7 +1135,7 @@ async def slot_show_masters_for_service(update: Update, context: ContextTypes.DE
         q,
         context,
         hp(
-            f"📅 Хочу записаться → {service['name']}",
+            f"📅 Запись → {service['name']}",
             f"✅ {service['name']} — {service['price']}\n\nВыберите мастера:",
         ),
         kb(*rows),
@@ -1159,7 +1167,7 @@ async def _msrv_back_render(update: Update, context: ContextTypes.DEFAULT_TYPE):
         q,
         context,
         hp(
-            f"📅 Хочу записаться → {service['name']}",
+            f"📅 Запись → {service['name']}",
             f"✅ {service['name']} — {service['price']}\n\nВыберите мастера:",
         ),
         kb(*rows),
@@ -1344,7 +1352,7 @@ async def _render_dates(
         await safe_edit(
             q,
             context,
-            hp(f"📅 Хочу записаться → {master_name} → {service['name']}", text),
+            hp(f"📅 Запись → {master_name} → {service['name']}", text),
             kb(*rows),
         )
         return
@@ -1365,7 +1373,7 @@ async def _render_dates(
         await safe_edit(
             q,
             context,
-            hp(f"📅 Хочу записаться → {master_name} → {service['name']}", text),
+            hp(f"📅 Запись → {master_name} → {service['name']}", text),
             kb(*rows),
         )
         return
@@ -1388,7 +1396,7 @@ async def _render_dates(
     await safe_edit(
         q,
         context,
-        hp(f"📅 Хочу записаться → {master_name} → {service['name']}", text),
+        hp(f"📅 Запись → {master_name} → {service['name']}", text),
         kb(*rows),
     )
 
@@ -1497,7 +1505,7 @@ async def slot_show_times(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     text = f"👩 {mname}\n✅ {sname}\n📅 {date_str}\n\nВыберите удобное время:"
 
-    await safe_edit(q, context, hp(f"📅 Хочу записаться → {mname} → {sname}", text), kb(*rows))
+    await safe_edit(q, context, hp(f"📅 Запись → {mname} → {sname}", text), kb(*rows))
 
 
 async def _get_service_duration_minutes(
