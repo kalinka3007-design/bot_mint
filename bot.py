@@ -56,6 +56,7 @@ from content import (
     URL_REVIEW_YANDEX,
     URL_SAME_DAY,
     URL_SUBSCRIPTION,
+    TELEGRAM_HIDDEN_SERVICE_IDS,
     URL_TELEGRAM_CHANNEL,
     URL_TRANSFER,
     URL_VK,
@@ -91,6 +92,11 @@ ADMIN_ID = int(ADMIN_CHAT_ID) if ADMIN_CHAT_ID else None
 
 PREP_SECTIONS = ("epilation", "laser", "depilation")
 MAX_CALLBACK_LEN = 60
+
+
+def _telegram_service_visible(service):
+    service_id = service_id_from_url(service.get("url", ""))
+    return service_id not in TELEGRAM_HIDDEN_SERVICE_IDS
 
 REPORT_TIME = datetime.time(hour=10, minute=0, tzinfo=MSK)
 
@@ -812,6 +818,8 @@ async def booking_callback(update, context):
                 )
         if "services" in cat:
             for i, s in enumerate(cat["services"]):
+                if not _telegram_service_visible(s):
+                    continue
                 if s.get("virtual"):
                     cb = f"slot:4h_start:{s['virtual']}"
                     if len(cb.encode("utf-8")) > MAX_CALLBACK_LEN:
@@ -865,6 +873,8 @@ async def booking_callback(update, context):
                 )
         if "services" in sub:
             for i, s in enumerate(sub["services"]):
+                if not _telegram_service_visible(s):
+                    continue
                 rows.append(
                     [
                         InlineKeyboardButton(
@@ -1367,13 +1377,12 @@ async def price_callback(update, context):
 async def show_promo_menu(update, context):
     query = update.callback_query
     keyboard = [
-        [InlineKeyboardButton("⭐ Отзывы и бонусы", callback_data="promo:review")],
+        [InlineKeyboardButton("⭐ Бонусы за отзыв", callback_data="promo:review")],
         [InlineKeyboardButton("✨ Знакомство с мастером", callback_data="promo:new")],
         [InlineKeyboardButton("📦 Абонементы", callback_data="promo:subscriptions")],
-        [InlineKeyboardButton("💰 Мои бонусы", callback_data="promo:bonus")],
+        [InlineKeyboardButton("💰 Проверить баланс бонусов", callback_data="promo:bonus")],
         [InlineKeyboardButton("🎁 Подарочный сертификат", callback_data="promo:certificate")],
         [InlineKeyboardButton("👯 Приведи подругу", callback_data="promo:friend")],
-        [InlineKeyboardButton("📢 Другие акции", callback_data="promo:other")],
         [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
     await safe_edit(
@@ -1437,15 +1446,6 @@ async def promo_callback(update, context):
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
             [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
         ]
-    elif code == "other":
-        keyboard = [
-            [InlineKeyboardButton("💬 Уточнить актуальные акции", url=URL_QUESTION)],
-            [InlineKeyboardButton("✈️ Telegram-канал", url=URL_TELEGRAM_CHANNEL)],
-            [InlineKeyboardButton("📸 Instagram", url=URL_INSTAGRAM)],
-            [InlineKeyboardButton("🅥 VK", url=URL_VK)],
-            [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
-            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
-        ]
     else:
         keyboard = [
             [InlineKeyboardButton("◀️ К акциям", callback_data="main:promo")],
@@ -1465,7 +1465,6 @@ async def show_about_menu(update, context):
     keyboard = [
         [InlineKeyboardButton("👩‍🎨 Наши мастера", callback_data="about:masters")],
         [InlineKeyboardButton("📍 Как добраться", callback_data="about:route")],
-        [InlineKeyboardButton("⭐ Оставить отзыв", callback_data="about:review")],
         [InlineKeyboardButton("📢 Мы в соцсетях", callback_data="about:social")],
         [InlineKeyboardButton("❓ Ответы про запись и оплату", callback_data="about:faq")],
         [InlineKeyboardButton("📖 Отзывы клиентов", callback_data="about:client_reviews")],
@@ -1516,29 +1515,8 @@ async def about_callback(update, context):
         return
 
     if data == "review":
-        text = (
-            "⭐ Ваше мнение очень важно!\n\n"
-            "За отзыв начисляем +300 баллов,\n"
-            "за отзыв с фото — +100 баллов.\n\n"
-            "Оставить отзыв:\n\n"
-            "После того как вы оставили отзыв — нажмите кнопку ниже, "
-            "и отправьте скриншот, чтобы администратор начислил бонусы."
-        )
-        keyboard = [
-            [
-                InlineKeyboardButton("Яндекс Карты", url=URL_REVIEW_YANDEX),
-                InlineKeyboardButton("2ГИС", url=URL_REVIEW_2GIS),
-            ],
-            [
-                InlineKeyboardButton("Zoon", url=URL_REVIEW_Zoon),
-                InlineKeyboardButton("Google", url=URL_REVIEW_GOOGLE),
-            ],
-            [InlineKeyboardButton("Stilistic", url=URL_REVIEW_STILISTIC)],
-            [InlineKeyboardButton("💬 Сообщить об отзыве", url=URL_REVIEW)],
-            [InlineKeyboardButton("◀️ К разделу «О студии»", callback_data="main:about")],
-            [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
-        ]
-        await safe_edit(query, context, hp("ℹ️ О студии → Оставить отзыв", text), kb(*keyboard))
+        # Старые сообщения с кнопкой about:review перенаправляем в единый раздел бонусов.
+        await promo_callback(update, context)
         return
 
     if data == "social":
