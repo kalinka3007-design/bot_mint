@@ -12,6 +12,10 @@
 - 📩 Уведомления администратору о новых заявках
 - ❤️ Health-check endpoint `/health` для внешнего мониторинга
 
+## Проект MintGlow
+
+Бот настроен для студии MintGlow и компании DiKidi `1330084`. Клиентская запись выполняется через Telegram-бота; сайт использует отдельные API-маршруты приложения.
+
 ## Кому подходит
 
 - ✅ Любому салону красоты / барбершопу / студии ногтевого сервиса на DiKidi
@@ -33,7 +37,7 @@
 
 ## Стек
 
-- Python 3.12
+- Python 3.13
 - [python-telegram-bot](https://github.com/python-telegram-bot/python-telegram-bot) v21+
 - httpx (async), Flask
 - python-dotenv
@@ -46,7 +50,7 @@ git clone https://github.com/kalinka3007-design/bot_mint.git
 cd bot_mint
 
 # 2. Виртуальное окружение
-python3.12 -m venv .venv && source .venv/bin/activate
+python3.13 -m venv .venv && source .venv/bin/activate
 
 # 3. Зависимости
 pip install -r requirements.txt
