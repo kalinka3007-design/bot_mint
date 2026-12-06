@@ -1046,7 +1046,7 @@ async def show_service_result(
         text = (
             f"✅ {service['name']} — {service['price']}\n\n"
             "Здесь можно посмотреть свободные окна у мастеров "
-            "и записаться через администратора студии."
+            "и сразу оформить запись онлайн."
         )
         msrv_cb = f"slot:msrv:{sid}:{service_callback}"
         if len(msrv_cb.encode("utf-8")) <= MAX_CALLBACK_LEN:
@@ -1699,6 +1699,34 @@ async def show_ask(update, context):
 # ==============================================
 
 
+def _parse_booking_contact_message(value: str) -> tuple[str | None, str | None]:
+    """Извлекает имя и российский телефон из сообщения в любом порядке."""
+    digits = re.sub(r"\D", "", value or "")
+    phone = None
+
+    if len(digits) == 10:
+        phone = "+7" + digits
+    elif len(digits) == 11 and digits.startswith("8"):
+        phone = "+7" + digits[1:]
+    elif len(digits) == 11 and digits.startswith("7"):
+        phone = "+" + digits
+
+    name_candidate = re.sub(r"\d", "", value or "")
+    name_candidate = re.sub(r"[+().,\-/]+", " ", name_candidate)
+    name_candidate = " ".join(name_candidate.split()).strip()
+
+    valid_name = (
+        2 <= len(name_candidate) <= 80
+        and re.fullmatch(
+            r"[^\W\d_]+(?:[ '-][^\W\d_]+)*",
+            name_candidate,
+            flags=re.UNICODE,
+        )
+        is not None
+    )
+    return (name_candidate if valid_name else None), phone
+
+
 async def handle_message(update, context):
     user_text = update.message.text or ""
     if not user_text.strip():
@@ -1707,38 +1735,44 @@ async def handle_message(update, context):
     # --- Сбор контактов для прямой записи ---
     awaiting = context.user_data.get("awaiting")
     if awaiting == "client_name":
-        name = " ".join(user_text.split())
-        valid_name = (
-            len(name) <= 80
-            and len(name) >= 2
-            and re.fullmatch(
-                r"[^\W\d_]+(?:[ '-][^\W\d_]+)*",
-                name,
-                flags=re.UNICODE,
-            )
-            is not None
-        )
-        if not valid_name:
-            await update.message.reply_text("Пожалуйста, укажите своё имя буквами. Например: Анна.")
+        name, phone = _parse_booking_contact_message(user_text)
+
+        if name:
+            context.user_data["client_name"] = name
+        if phone:
+            context.user_data["client_phone"] = phone
+
+        if name and phone:
+            context.user_data["awaiting"] = None
+            from slot_finder import _process_pending_bookings
+
+            await _process_pending_bookings(update, context, admin_id=ADMIN_ID)
             return
 
-        context.user_data["client_name"] = name
-        context.user_data["awaiting"] = "client_phone"
+        if name:
+            context.user_data["awaiting"] = "client_phone"
+            await update.message.reply_text(
+                "📞 Укажите номер телефона для связи.\n"
+                "Например: +7 999 123-45-67"
+            )
+            return
+
+        if phone:
+            await update.message.reply_text(
+                "👤 Спасибо! Теперь укажите ваше имя. Например: Анна."
+            )
+            return
+
         await update.message.reply_text(
-            "📞 Укажите номер телефона для связи:\nНапример: +7 999 123-45-67"
+            "Не удалось распознать данные. Напишите имя и телефон одним сообщением "
+            "или сначала только имя.\n"
+            "Например: Анна +7 999 123-45-67"
         )
         return
 
     if awaiting == "client_phone":
-        digits = re.sub(r"\D", "", user_text)
-
-        if len(digits) == 10:
-            phone = "+7" + digits
-        elif len(digits) == 11 and digits.startswith("8"):
-            phone = "+7" + digits[1:]
-        elif len(digits) == 11 and digits.startswith("7"):
-            phone = "+" + digits
-        else:
+        _, phone = _parse_booking_contact_message(user_text)
+        if not phone:
             await update.message.reply_text(
                 "Не удалось распознать номер. Укажите российский номер "
                 "из 10 или 11 цифр. Например: +7 999 123-45-67."
