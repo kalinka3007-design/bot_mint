@@ -109,6 +109,12 @@ def _format_ru_date(d) -> str:
 def _format_duration(minutes) -> str:
     if not minutes:
         return ""
+    # В каталоге встречаются как минуты числом, так и готовые подписи
+    # вроде «около 2 ч 30 мин» для комплексов.
+    if isinstance(minutes, str):
+        return minutes.strip()
+    if isinstance(minutes, bool) or not isinstance(minutes, (int, float)):
+        return str(minutes)
     minutes = int(minutes)
     h, m = divmod(minutes, 60)
     if m == 0:
