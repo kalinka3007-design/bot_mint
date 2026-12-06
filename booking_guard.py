@@ -562,34 +562,3 @@ def update_record_presence(
         return "released" if deleted is not None else "not_found"
 
 
-def get_attempt(attempt_id: str) -> dict[str, Any] | None:
-    """Возвращает заявку без раскрытия исходного телефона."""
-    init_db()
-
-    with _connect() as conn:
-        row = conn.execute(
-            """
-            SELECT attempt_id, user_id, phone_hash, payload,
-                   status, results, created_at, finished_at, source
-            FROM booking_attempts
-            WHERE attempt_id = %s
-            """,
-            (attempt_id,),
-        ).fetchone()
-
-        if row is None:
-            return None
-
-        columns = (
-            "attempt_id",
-            "user_id",
-            "phone_hash",
-            "payload",
-            "status",
-            "results",
-            "created_at",
-            "finished_at",
-            "source",
-        )
-
-        return dict(zip(columns, row, strict=False))
