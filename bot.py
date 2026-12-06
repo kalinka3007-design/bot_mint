@@ -903,6 +903,8 @@ async def booking_callback(update, context):
 
         rows = []
         for i, s in enumerate(sub2.get("services", [])):
+            if not _telegram_service_visible(s):
+                continue
             rows.append(
                 [
                     InlineKeyboardButton(
