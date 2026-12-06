@@ -272,7 +272,7 @@ async def _deeplink_slots(update: Update, context: ContextTypes.DEFAULT_TYPE, si
 
     await message.reply_text(
         hp(
-            f"📅 Хочу записаться → {service['name']}",
+            f"📅 Запись → {service['name']}",
             f"✅ {service['name']} — {service['price']}\n\nВыберите мастера:",
         ),
         reply_markup=kb(*rows),
@@ -768,7 +768,7 @@ async def show_booking(update, context):
     await safe_edit(
         query,
         context,
-        hp("📅 Хочу записаться", "📅 Хочу записаться\n\nКак вам удобнее выбрать?"),
+        hp("📅 Давайте подберём удобное время ✨", "С чего начнём?"),
         kb(*rows),
     )
 
@@ -788,7 +788,7 @@ async def booking_callback(update, context):
         await safe_edit(
             query,
             context,
-            hp("📅 Хочу записаться", "📅 Выберите тип услуги:"),
+            hp("📅 Запись", "📅 Выберите тип услуги:"),
             kb(*rows),
         )
         return
@@ -838,7 +838,7 @@ async def booking_callback(update, context):
         await safe_edit(
             query,
             context,
-            hp(f"📅 Хочу записаться → {cat['title']}", f"{cat['title']}\n\n{hint}"),
+            hp(f"📅 Запись → {cat['title']}", f"{cat['title']}\n\n{hint}"),
             kb(*rows),
         )
         return
@@ -891,7 +891,7 @@ async def booking_callback(update, context):
         await safe_edit(
             query,
             context,
-            hp(f"📅 Хочу записаться → {parent['title']} → {sub['title']}", header),
+            hp(f"📅 Запись → {parent['title']} → {sub['title']}", header),
             kb(*rows),
         )
         return
@@ -938,7 +938,7 @@ async def booking_callback(update, context):
         await safe_edit(
             query,
             context,
-            hp(f"📅 Хочу записаться → {parent['title']} → {sub2['title']}", header),
+            hp(f"📅 Запись → {parent['title']} → {sub2['title']}", header),
             kb(*rows),
         )
         return
@@ -960,7 +960,7 @@ async def booking_callback(update, context):
             back_callback=f"book:{code}",
             back_title="категориям",
             parent_code=code,
-            breadcrumb=f"📅 Хочу записаться → {BOOKING[code]['title']}",
+            breadcrumb=f"📅 Запись → {BOOKING[code]['title']}",
         )
         return
 
@@ -983,7 +983,7 @@ async def booking_callback(update, context):
             back_callback=f"sub:{parent_code}:{sub_code}",
             back_title=sub["title"],
             parent_code=parent_code,
-            breadcrumb=f"📅 Хочу записаться → {parent['title']} → {sub['title']}",
+            breadcrumb=f"📅 Запись → {parent['title']} → {sub['title']}",
         )
         return
 
@@ -1012,7 +1012,7 @@ async def booking_callback(update, context):
             back_callback=f"sub2:{parent_code}:{sub_code}:{sub2_code}",
             back_title=sub2["title"],
             parent_code=parent_code,
-            breadcrumb=f"📅 Хочу записаться → {parent['title']} → {sub2['title']}",
+            breadcrumb=f"📅 Запись → {parent['title']} → {sub2['title']}",
         )
         return
 
@@ -1126,7 +1126,7 @@ async def show_subscription_calc(update, context):
         [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
     ]
 
-    await safe_edit(query, context, hp("📅 Хочу записаться → Абонемент", text), kb(*keyboard))
+    await safe_edit(query, context, hp("📅 Запись → Абонемент", text), kb(*keyboard))
 
 
 async def process_buy_subscription(update, context):
@@ -1183,7 +1183,7 @@ async def process_buy_subscription(update, context):
     await safe_edit(
         query,
         context,
-        hp("📅 Хочу записаться → Абонемент → Покупка", text),
+        hp("📅 Запись → Абонемент → Покупка", text),
         kb(*keyboard),
     )
 
@@ -1799,7 +1799,7 @@ async def handle_message(update, context):
         ]
         rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
         await update.message.reply_text(
-            hp("📅 Хочу записаться", "📅 Хочу записаться\n\nКак вам удобнее выбрать?"),
+            hp("📅 Запись", "📅 Запись\n\nКак вам удобнее выбрать?"),
             reply_markup=kb(*rows),
         )
         return
