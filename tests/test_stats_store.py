@@ -14,6 +14,7 @@ stats_store.save()
     import os
 
     env = os.environ.copy()
+    env.pop("DATABASE_URL", None)
     env["STATS_FILE"] = str(stats_file)
 
     result = subprocess.run(
