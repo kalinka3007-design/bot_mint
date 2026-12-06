@@ -347,8 +347,8 @@ async def _4h_search_range(
         nonlocal had_error
         try:
             return (mid, await dikidi.get_dates(base_sid, mid, d_start, d_end))
-        except DikidiError as e:
-            log.warning("4h get_dates %s: %s", mid, e)
+        except Exception as exc:
+            log.warning("4h get_dates failed for master %s (%s)", mid, type(exc).__name__)
             had_error = True
             return (mid, [])
 
@@ -373,8 +373,13 @@ async def _4h_search_range(
         try:
             day = date.fromisoformat(date_str)
             return ((mid, date_str), await dikidi.available_slots(base_sid, mid, day))
-        except (DikidiError, ValueError) as e:
-            log.warning("4h slots %s %s: %s", mid, date_str, e)
+        except Exception as exc:
+            log.warning(
+                "4h slots failed for master %s on %s (%s)",
+                mid,
+                date_str,
+                type(exc).__name__,
+            )
             had_error = True
             return ((mid, date_str), [])
 
@@ -457,7 +462,7 @@ def _diversify_slots(options: list[dict]) -> list[dict]:
 async def _4h_search(base_sid: str) -> tuple[list[dict], str | None, int]:
     try:
         masters = await _masters_for_service(base_sid, raise_on_error=True)
-    except DikidiError:
+    except Exception:
         return [], "dikidi_error", 0
 
     if len(masters) < 2:
