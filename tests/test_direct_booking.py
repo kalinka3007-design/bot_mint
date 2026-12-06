@@ -338,3 +338,57 @@ def test_book_one_rechecks_client_under_phone_lock(monkeypatch):
     ]
     assert saved["client_id"] == "client-created-by-other-request"
     assert saved["client_name"] == "Имя из DiKidi"
+
+
+@pytest.mark.parametrize("name", ["A", "Имя123", "Анна!", "   ", "А" * 81])
+def test_book_one_rejects_invalid_client_name(name):
+    client = make_client(
+        appointments=SimpleNamespace(
+            reserve_time=lambda **kwargs: (_ for _ in ()).throw(
+                AssertionError("Нельзя резервировать время с некорректным именем")
+            )
+        )
+    )
+
+    with pytest.raises(ValueError, match="имя клиента"):
+        booking.book_one(
+            client,
+            master_id="master-1",
+            service_ids=["service-1"],
+            date="2026-12-10",
+            time_value="10:00",
+            client_name=name,
+            client_phone="+7 999 123-45-67",
+        )
+
+
+@pytest.mark.parametrize("name", ["Анна", "Анна Мария", "Анна-Мария", "O'Connor"])
+def test_book_one_accepts_valid_client_name(name, monkeypatch):
+    existing = SimpleNamespace(
+        id="client-1",
+        name=name,
+        phone="+7 999 123-45-67",
+    )
+
+    class FakeAppointments:
+        def reserve_time(self, **kwargs):
+            return SimpleNamespace(record_id="record-1")
+
+        def save_appointment(self, **kwargs):
+            return {"error": 0}
+
+    client = make_client(appointments=FakeAppointments())
+    monkeypatch.setattr(booking, "_find_existing_client", lambda *args: existing)
+    monkeypatch.setattr(booking, "_verify_saved_record", lambda *args, **kwargs: True)
+
+    result = booking.book_one(
+        client,
+        master_id="master-1",
+        service_ids=["service-1"],
+        date="2026-12-10",
+        time_value="10:00",
+        client_name=name,
+        client_phone="+7 999 123-45-67",
+    )
+
+    assert result.verified is True
