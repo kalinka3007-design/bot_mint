@@ -487,6 +487,7 @@ def get_reconciliation_candidates(limit: int = 500) -> list[dict[str, Any]]:
             FROM booking_slot_locks
             WHERE status = 'confirmed'
               AND record_id IS NOT NULL
+              AND record_date >= CURRENT_DATE
             ORDER BY booking_date, id
             LIMIT %s
             """,

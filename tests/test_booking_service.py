@@ -304,7 +304,7 @@ def test_reconcile_deleted_bookings_checks_records_and_preserves_present_locks(m
 
 def test_reconcile_deleted_bookings_does_not_unlock_on_journal_error(monkeypatch):
     candidates = [
-        {"lock_id": 1, "record_id": "record-1", "booking_date": "2026-12-10"}
+        {"lock_id": 1, "record_id": "record-1", "record_date": "2026-12-10"}
     ]
     updates = []
 
