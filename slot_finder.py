@@ -338,7 +338,7 @@ async def _4h_search_range(
     if days_to is None:
         days_to = days_from + DAYS_4H_INITIAL
 
-    today = date.today()
+    today = _moscow_today()
     d_start = today + timedelta(days=days_from)
     d_end = today + timedelta(days=days_to)
     had_error = False
