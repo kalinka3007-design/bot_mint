@@ -32,7 +32,7 @@ DAYS_AHEAD = 30
 MAX_DATES = 10
 STUDIO_TIMEZONE = ZoneInfo("Europe/Moscow")
 MAX_CALLBACK_LEN = 60
-MASTER_ORDER = ["Алла", "Мария", "Алёна", "Римма", "Зульфия"]
+MASTER_ORDER = ["Алла", "Мария", "Алёна", "Римма"]
 PREP_SECTIONS = ("epilation", "laser", "depilation")
 
 # 4hands
