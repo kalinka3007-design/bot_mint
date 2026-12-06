@@ -286,10 +286,6 @@ async def _masters_for_service(
     return {mid: name for (mid, name), ok in zip(masters.items(), results, strict=False) if ok}
 
 
-def _service_category(sid: str) -> str:
-    path = SERVICE_PATH.get(sid)
-    return path[1] if path else "other"
-
 
 def _prep_and_abonement_rows(sid: str) -> list:
     rows = []
