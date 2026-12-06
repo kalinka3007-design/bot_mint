@@ -149,6 +149,7 @@ def _filter_node(node: dict, dikidi_ids: set[str]) -> dict | None:
             s
             for s in node["services"]
             if not s.get("virtual")
+            and service_id_from_url(s.get("url", "")) not in TELEGRAM_HIDDEN_SERVICE_IDS
             and (
                 keep_laser_complex
                 or service_id_from_url(s.get("url", "")) in dikidi_ids
