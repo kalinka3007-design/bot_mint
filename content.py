@@ -236,7 +236,7 @@ BOOKING = {
             },
             {
                 "code": "laser_body",
-                "title": "🔥 Корпус",
+                "title": "🔥 Тело",
                 "services": [
                     {
                         "name": "Линия живота",
