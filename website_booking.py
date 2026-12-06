@@ -711,8 +711,8 @@ def submit_website_booking(
         raise WebsiteBookingError("Укажите ваше имя.")
 
     client_name = " ".join(client_name.split())
-    if not 2 <= len(client_name) <= 100:
-        raise WebsiteBookingError("Укажите имя длиной от 2 до 100 символов.")
+    if not 2 <= len(client_name) <= 80:
+        raise WebsiteBookingError("Укажите имя длиной от 2 до 80 символов.")
 
     if not isinstance(client_phone, str):
         raise WebsiteBookingError("Укажите номер телефона.")
