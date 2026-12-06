@@ -270,7 +270,7 @@ def test_empty_booking_list_is_not_confirmed(monkeypatch):
 def test_reconcile_deleted_bookings_checks_records_and_preserves_present_locks(monkeypatch):
     candidates = [
         {"lock_id": 1, "record_id": "record-present", "record_date": "2026-12-10"},
-        {"lock_id": 2, "record_id": "record-deleted", "booking_date": "2026-12-10"},
+        {"lock_id": 2, "record_id": "record-deleted", "record_date": "2026-12-10"},
     ]
     updates = []
 

@@ -67,14 +67,14 @@ ALTER TABLE booking_slot_locks
 
 -- Успешные элементы частично выполненных заявок тоже считаются подтверждёнными.
 UPDATE booking_slot_locks AS lock_row
-SET record_id = result.item->>'record_id',
+SET record_id = COALESCE(lock_row.record_id, result.item->>'record_id'),
     record_date = (result.item->>'date')::date,
     status = 'confirmed'
 FROM booking_attempts AS attempt
 CROSS JOIN LATERAL jsonb_array_elements(attempt.results) AS result(item)
 WHERE lock_row.attempt_id = attempt.attempt_id
   AND lock_row.status IN ('confirmed', 'uncertain')
-  AND lock_row.record_id IS NULL
+  AND (lock_row.record_id IS NULL OR lock_row.record_date IS NULL)
   AND COALESCE((result.item->>'success')::boolean, FALSE)
   AND NULLIF(result.item->>'record_id', '') IS NOT NULL
   AND lock_row.master_id = result.item->>'master_id'

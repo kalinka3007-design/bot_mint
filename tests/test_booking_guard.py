@@ -32,7 +32,7 @@ def test_exact_duration_creates_correct_interval():
     assert entries == [
         {
             "master_id": "master_1",
-            "record_date": date(2026, 12, 10),
+            "booking_date": date(2026, 12, 10),
             "start_minute": 600,
             "end_minute": 690,
         }
@@ -282,7 +282,7 @@ def test_get_reconciliation_candidates_returns_confirmed_records(monkeypatch):
             "attempt_id": "attempt-1",
             "record_id": "record-1",
             "master_id": "master-1",
-            "booking_date": date(2026, 12, 10),
+            "record_date": date(2026, 12, 10),
         }
     ]
 
