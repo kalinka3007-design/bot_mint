@@ -15,7 +15,12 @@ from telegram.ext import ContextTypes
 
 import stats_store
 from booking_service import execute_registered_booking, register_booking
-from content import ABONEMENT_SECTIONS, BOOKING, chat_url
+from content import (
+    ABONEMENT_SECTIONS,
+    BOOKING,
+    TELEGRAM_HIDDEN_SERVICE_IDS,
+    chat_url,
+)
 from dikidi_client import DikidiClient, DikidiError, service_id_from_url
 from utils import hp, kb, safe_edit
 
