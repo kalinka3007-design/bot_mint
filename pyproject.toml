@@ -1,6 +1,6 @@
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py313"
 exclude = [".venv", "venv", "__pycache__", "build", "dist"]
 
 [tool.ruff.lint]
@@ -15,7 +15,7 @@ ignore = ["E501"]
 "slot_finder.py" = ["E402"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.13"
 warn_unused_configs = true
 ignore_missing_imports = true
 check_untyped_defs = true
