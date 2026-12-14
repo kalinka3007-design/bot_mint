@@ -693,8 +693,13 @@ def _notify_website_booking_admin(
 
         log.info("Уведомление о записи с сайта отправлено администратору")
 
-    except Exception:
-        log.exception("Не удалось отправить уведомление о записи с сайта")
+    except Exception as exc:
+        # Текст httpx-ошибки содержит URL с токеном бота, поэтому
+        # логируем только тип исключения.
+        log.warning(
+            "Не удалось отправить уведомление о записи с сайта (%s)",
+            type(exc).__name__,
+        )
 
 
 def submit_website_booking(

@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -478,7 +479,27 @@ def _normalize_booking_phone(value: str | None) -> str:
     if len(digits) == 11 and digits.startswith("8"):
         return "7" + digits[1:]
 
+    if len(digits) == 11 and not digits.startswith("7"):
+        return ""
+
     return digits
+
+
+def _normalize_booking_time(value: Any) -> str | None:
+    """Приводит время к виду HH:MM независимо от формата источника."""
+    found = re.findall(r"\d{1,2}:\d{2}", str(value or ""))
+
+    if not found:
+        return None
+
+    hour_text, minute_text = found[-1].split(":")
+    hour = int(hour_text)
+    minute = int(minute_text)
+
+    if hour > 23 or minute > 59:
+        return None
+
+    return f"{hour:02d}:{minute:02d}"
 
 
 def _find_existing_client(
@@ -598,7 +619,14 @@ def _find_existing_client(
             )
 
         if parsed_phone == expected_phone:
-            matches[candidate_id] = candidate
+            # В списке клиентов телефона не было: подставляем номер,
+            # подтверждённый полной карточкой, иначе сохранение записи
+            # остановится на проверке данных клиента.
+            matches[candidate_id] = SimpleNamespace(
+                id=candidate_id,
+                name=getattr(candidate, "name", "") or "",
+                phone="+" + parsed_phone,
+            )
 
     if len(matches) > 1:
         logger.warning(
@@ -724,7 +752,7 @@ def _verify_saved_record(
     client_id: str,
 ) -> bool:
     expected_date = _normalize_booking_date(date)
-    expected_time = time_str[:5]
+    expected_time = _normalize_booking_time(time_str) or time_str[:5]
     expected_phone = _normalize_booking_phone(client_phone)
     expected_name = client_name.strip().casefold()
     expected_client_id = str(client_id).strip()
@@ -743,7 +771,7 @@ def _verify_saved_record(
             if _normalize_booking_date(record.date) != expected_date:
                 continue
 
-            if str(record.time_start)[:5] != expected_time:
+            if _normalize_booking_time(record.time_start) != expected_time:
                 continue
 
             actual_phone = _normalize_booking_phone(record.client_phone)

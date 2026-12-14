@@ -163,7 +163,7 @@ def test_book_one_uses_existing_client_id_and_name(monkeypatch):
         service_ids=["service-1"],
         date="2026-12-10",
         time_value="10:00",
-        client_name="Имя, введённое клиентом",
+        client_name="Имя из формы",
         client_phone="+7 999 123-45-67",
     )
 
