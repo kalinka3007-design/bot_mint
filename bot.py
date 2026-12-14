@@ -102,6 +102,7 @@ def _telegram_service_visible(service):
     service_id = service_id_from_url(service.get("url", ""))
     return service_id not in TELEGRAM_HIDDEN_SERVICE_IDS
 
+
 REPORT_TIME = datetime.time(hour=10, minute=0, tzinfo=MSK)
 
 # Ключи user_data, сбрасываемые при /start (висящее состояние)
@@ -1723,15 +1724,12 @@ async def handle_message(update, context):
         if name:
             context.user_data["awaiting"] = "client_phone"
             await update.message.reply_text(
-                "📞 Укажите номер телефона для связи.\n"
-                "Например: +7 999 123-45-67"
+                "📞 Укажите номер телефона для связи.\nНапример: +7 999 123-45-67"
             )
             return
 
         if phone:
-            await update.message.reply_text(
-                "👤 Спасибо! Теперь укажите ваше имя. Например: Анна."
-            )
+            await update.message.reply_text("👤 Спасибо! Теперь укажите ваше имя. Например: Анна.")
             return
 
         await update.message.reply_text(

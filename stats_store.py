@@ -204,9 +204,7 @@ def load() -> None:
 
         with conn:
             conn.execute(_STATS_TABLE_SQL)
-            row = conn.execute(
-                "SELECT payload FROM mintglow_bot_stats WHERE id = 1"
-            ).fetchone()
+            row = conn.execute("SELECT payload FROM mintglow_bot_stats WHERE id = 1").fetchone()
 
             if row is None:
                 saved = _read_file()
@@ -219,9 +217,7 @@ def load() -> None:
                     """,
                     (Jsonb(payload),),
                 )
-                row = conn.execute(
-                    "SELECT payload FROM mintglow_bot_stats WHERE id = 1"
-                ).fetchone()
+                row = conn.execute("SELECT payload FROM mintglow_bot_stats WHERE id = 1").fetchone()
 
         if row and isinstance(row[0], dict):
             _apply_saved(row[0])

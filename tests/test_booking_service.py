@@ -283,9 +283,9 @@ def test_reconcile_deleted_bookings_checks_records_and_preserves_present_locks(m
     monkeypatch.setattr(
         service,
         "update_record_presence",
-        lambda lock_id, record_id, *, present: updates.append(
-            (lock_id, record_id, present)
-        ) or ("present" if present else "waiting"),
+        lambda lock_id, record_id, *, present: (
+            updates.append((lock_id, record_id, present)) or ("present" if present else "waiting")
+        ),
     )
     monkeypatch.setattr(
         service,
@@ -303,9 +303,7 @@ def test_reconcile_deleted_bookings_checks_records_and_preserves_present_locks(m
 
 
 def test_reconcile_deleted_bookings_does_not_unlock_on_journal_error(monkeypatch):
-    candidates = [
-        {"lock_id": 1, "record_id": "record-1", "record_date": "2026-12-10"}
-    ]
+    candidates = [{"lock_id": 1, "record_id": "record-1", "record_date": "2026-12-10"}]
     updates = []
 
     class FakeAppointments:

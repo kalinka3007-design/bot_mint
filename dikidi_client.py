@@ -255,5 +255,3 @@ def service_id_from_url(url: str) -> str | None:
     """https://dkd.su/1330084/s/21047026 → '21047026'"""
     m = re.search(r"/s/(\d+)", url or "")
     return m.group(1) if m else None
-
-

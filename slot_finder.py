@@ -156,10 +156,7 @@ def _filter_node(node: dict, dikidi_ids: set[str]) -> dict | None:
             for s in node["services"]
             if not s.get("virtual")
             and service_id_from_url(s.get("url", "")) not in TELEGRAM_HIDDEN_SERVICE_IDS
-            and (
-                keep_laser_complex
-                or service_id_from_url(s.get("url", "")) in dikidi_ids
-            )
+            and (keep_laser_complex or service_id_from_url(s.get("url", "")) in dikidi_ids)
         ]
         if services:
             new["services"] = services
@@ -285,7 +282,6 @@ async def _masters_for_service(
 
     results = await asyncio.gather(*(has_service(mid) for mid in masters))
     return {mid: name for (mid, name), ok in zip(masters.items(), results, strict=False) if ok}
-
 
 
 def _prep_and_abonement_rows(sid: str) -> list:
@@ -723,7 +719,11 @@ async def _render_4h_no_options(
     rows = []
     if reason == "dikidi_error":
         rows.append(
-            [InlineKeyboardButton("🔄 Повторить поиск", callback_data=f"slot:4h_start:{virtual_code}")]
+            [
+                InlineKeyboardButton(
+                    "🔄 Повторить поиск", callback_data=f"slot:4h_start:{virtual_code}"
+                )
+            ]
         )
     if virtual_code == "4hands_3h" and reason == "no_slots":
         rows.append(
