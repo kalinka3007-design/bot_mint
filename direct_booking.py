@@ -813,6 +813,31 @@ def _verify_saved_record(
     return False
 
 
+def _release_reservation(client: DirectBookingClient, record_id: str) -> None:
+    """
+    Снимает резервирование DiKidi, если запись ещё не сохранялась.
+
+    Вызывать только до save_appointment: у сохранённой записи remove()
+    удалит реальную бронь клиента.
+    """
+    remove = getattr(client.appointments, "remove", None)
+
+    if not callable(remove):
+        logger.warning("[DIKIDI_RELEASE] reservation_release_unsupported")
+        return
+
+    try:
+        remove(record_id)
+    except Exception as exc:
+        logger.warning(
+            "[DIKIDI_RELEASE] reservation_release_failed exception_type=%s",
+            type(exc).__name__,
+        )
+        return
+
+    logger.info("[DIKIDI_RELEASE] reservation_released")
+
+
 def book_one(
     client: DirectBookingClient,
     *,
@@ -886,36 +911,45 @@ def book_one(
 
         # Новую карточку создаём только после успешного
         # резервирования времени, чтобы не оставлять лишних клиентов.
-        if resolved_client is None:
-            # Другой экземпляр бота мог создать карточку,
-            # пока этот запрос резервировал время.
-            # Блокируем номер в Neon и обязательно ищем повторно.
-            with lock_client_phone(client_phone):
-                resolved_client = _find_existing_client(
-                    client,
-                    client_phone,
-                )
-
-                if resolved_client is None:
-                    resolved_client = _create_and_confirm_client(
+        # Любая ошибка на этом участке снимает резерв: записи в журнале
+        # ещё нет, а слот иначе останется занятым навсегда.
+        try:
+            if resolved_client is None:
+                # Другой экземпляр бота мог создать карточку,
+                # пока этот запрос резервировал время.
+                # Блокируем номер в Neon и обязательно ищем повторно.
+                with lock_client_phone(client_phone):
+                    resolved_client = _find_existing_client(
                         client,
-                        client_name,
                         client_phone,
                     )
 
-        resolved_client_id = str(getattr(resolved_client, "id", "") or "").strip()
+                    if resolved_client is None:
+                        resolved_client = _create_and_confirm_client(
+                            client,
+                            client_name,
+                            client_phone,
+                        )
 
-        resolved_client_name = str(getattr(resolved_client, "name", "") or "").strip()
+            resolved_client_id = str(getattr(resolved_client, "id", "") or "").strip()
 
-        resolved_client_phone = str(getattr(resolved_client, "phone", "") or "").strip()
+            resolved_client_name = str(getattr(resolved_client, "name", "") or "").strip()
 
-        if (
-            not resolved_client_id
-            or resolved_client_id == "0"
-            or not resolved_client_name
-            or not resolved_client_phone
-        ):
-            raise RuntimeError("Не удалось получить полные данные карточки клиента DiKidi.")
+            resolved_client_phone = str(getattr(resolved_client, "phone", "") or "").strip()
+
+            if (
+                not resolved_client_id
+                or resolved_client_id == "0"
+                or not resolved_client_name
+                or not resolved_client_phone
+            ):
+                raise RuntimeError("Не удалось получить полные данные карточки клиента DiKidi.")
+
+        except Exception:
+            # save_appointment ещё не вызывался, поэтому удаление
+            # затрагивает только резерв, а не запись клиента.
+            _release_reservation(client, record_id)
+            raise
 
         save_error = None
 

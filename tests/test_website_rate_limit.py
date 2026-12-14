@@ -1,0 +1,67 @@
+import pytest
+
+import app as flask_app
+
+ORIGIN = "https://taplink.cc"
+
+
+@pytest.fixture(autouse=True)
+def _clear_rate_limit_hits():
+    flask_app._RATE_LIMIT_HITS.clear()
+    yield
+    flask_app._RATE_LIMIT_HITS.clear()
+
+
+def test_origin_from_environment(monkeypatch):
+    monkeypatch.setenv(
+        "WEBSITE_BOOKING_ORIGIN",
+        "https://mintglow.ru, https://taplink.cc",
+    )
+
+    client = flask_app.app.test_client()
+    response = client.post(
+        "/api/booking/slots",
+        json={},
+        headers={"Origin": "https://mintglow.ru"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_unknown_origin_is_rejected(monkeypatch):
+    monkeypatch.delenv("WEBSITE_BOOKING_ORIGIN", raising=False)
+
+    client = flask_app.app.test_client()
+    response = client.post(
+        "/api/booking/slots",
+        json={},
+        headers={"Origin": "https://evil.example"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_slots_rate_limit_returns_429(monkeypatch):
+    monkeypatch.setitem(flask_app.RATE_LIMITS, "slots", (1, 300))
+
+    client = flask_app.app.test_client()
+    headers = {"Origin": ORIGIN}
+
+    first = client.post("/api/booking/slots", json={}, headers=headers)
+    second = client.post("/api/booking/slots", json={}, headers=headers)
+
+    assert first.status_code == 400
+    assert second.status_code == 429
+
+
+def test_submit_rate_limit_returns_429(monkeypatch):
+    monkeypatch.setitem(flask_app.RATE_LIMITS, "submit", (1, 300))
+
+    client = flask_app.app.test_client()
+    headers = {"Origin": ORIGIN}
+
+    first = client.post("/api/booking/submit", json={}, headers=headers)
+    second = client.post("/api/booking/submit", json={}, headers=headers)
+
+    assert first.status_code == 400
+    assert second.status_code == 429

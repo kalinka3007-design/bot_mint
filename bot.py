@@ -21,7 +21,11 @@ from telegram.ext import (
 )
 
 import stats_store
-from booking_service import close_booking_client, reconcile_deleted_bookings
+from booking_service import (
+    close_booking_client,
+    reconcile_deleted_bookings,
+    release_stale_booking_locks,
+)
 from content import (
     ABONEMENT_SECTIONS,
     ADDRESS_TEXT,
@@ -1859,6 +1863,33 @@ async def _reconcile_deleted_bookings_job(context: ContextTypes.DEFAULT_TYPE):
             log.warning("Проверка DiKidi: не удалось проверить блокировок %s", result["errors"])
     except Exception as exc:
         log.error("Ошибка фоновой проверки удалённых записей (%s)", type(exc).__name__)
+
+    try:
+        swept = await asyncio.to_thread(release_stale_booking_locks)
+    except Exception as exc:
+        log.error("Ошибка снятия зависших блокировок (%s)", type(exc).__name__)
+        return
+
+    if not swept.get("released"):
+        return
+
+    log.warning("Снято зависших блокировок времени: %s", swept["released"])
+
+    if not ADMIN_ID:
+        return
+
+    try:
+        await context.bot.send_message(
+            chat_id=ADMIN_ID,
+            text=(
+                f"⚠️ Снято зависших блокировок времени: {swept['released']}.\n\n"
+                "Эти записи не подтвердились за отведённое время, и время "
+                "снова доступно для записи. Проверьте журнал DiKidi: если "
+                "запись всё-таки создалась, её нужно поправить вручную."
+            ),
+        )
+    except Exception:
+        log.exception("Не удалось отправить уведомление о снятии блокировок")
 
 
 async def _on_shutdown(application):

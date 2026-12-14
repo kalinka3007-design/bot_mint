@@ -562,3 +562,62 @@ def update_record_presence(
         return "released" if deleted is not None else "not_found"
 
 
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    """Читает целое из окружения, возвращая безопасное значение по умолчанию."""
+    raw = os.getenv(name, "").strip()
+
+    if not raw:
+        return default
+
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+
+    return value if value >= minimum else default
+
+
+def release_stale_locks() -> dict[str, int]:
+    """
+    Снимает блокировки, которые не подтвердились за отведённое время.
+
+    processing — бронь зависла в работе (например, процесс упал);
+    uncertain — запись не подтвердилась журналом DiKidi.
+    """
+    processing_ttl = _env_int("BOOKING_PROCESSING_TTL_MINUTES", 30)
+    uncertain_ttl = _env_int("BOOKING_LOCK_TTL_MINUTES", 120)
+
+    init_db()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            DELETE FROM booking_slot_locks
+            WHERE (
+                    status = 'processing'
+                    AND created_at < NOW() - make_interval(mins => %s)
+                )
+               OR (
+                    status = 'uncertain'
+                    AND created_at < NOW() - make_interval(mins => %s)
+                )
+            RETURNING attempt_id
+            """,
+            (processing_ttl, uncertain_ttl),
+        ).fetchall()
+
+        attempt_ids = sorted({str(row[0]) for row in rows})
+
+        if attempt_ids:
+            conn.execute(
+                """
+                UPDATE booking_attempts
+                SET status = 'uncertain',
+                    finished_at = COALESCE(finished_at, NOW())
+                WHERE attempt_id = ANY(%s)
+                  AND status = 'processing'
+                """,
+                (attempt_ids,),
+            )
+
+    return {"released": len(rows), "attempts": len(attempt_ids)}

@@ -2,6 +2,7 @@
 import logging
 import os
 import threading
+import time
 
 from dotenv import load_dotenv
 
@@ -171,24 +172,73 @@ def public_stats_event():
     return response
 
 
-WEBSITE_BOOKING_ORIGIN = "https://taplink.cc"
+DEFAULT_WEBSITE_BOOKING_ORIGIN = "https://taplink.cc"
+
+_RATE_LIMIT_LOCK = threading.Lock()
+_RATE_LIMIT_HITS: dict[str, list[float]] = {}
+
+# вид запроса: (сколько запросов, за сколько секунд)
+RATE_LIMITS = {"slots": (60, 300), "submit": (12, 300)}
+
+
+def _allowed_origins() -> set[str]:
+    """Домены, которым разрешена запись с сайта. Задаются через окружение."""
+    raw = os.getenv("WEBSITE_BOOKING_ORIGIN", "").strip()
+
+    if not raw:
+        return {DEFAULT_WEBSITE_BOOKING_ORIGIN}
+
+    return {item.strip().rstrip("/") for item in raw.split(",") if item.strip()}
+
+
+def _request_origin() -> str:
+    return (request.headers.get("Origin") or "").rstrip("/")
+
+
+def _website_booking_origin_allowed() -> bool:
+    return _request_origin() in _allowed_origins()
+
+
+def _client_ip() -> str:
+    forwarded = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return forwarded or (request.remote_addr or "unknown")
+
+
+def _rate_limited(bucket: str) -> bool:
+    """Простое ограничение частоты запросов на адрес и вид операции."""
+    limit, window = RATE_LIMITS[bucket]
+    key = f"{bucket}:{_client_ip()}"
+    now = time.monotonic()
+
+    with _RATE_LIMIT_LOCK:
+        hits = [stamp for stamp in _RATE_LIMIT_HITS.get(key, []) if now - stamp < window]
+
+        if len(hits) >= limit:
+            _RATE_LIMIT_HITS[key] = hits
+            return True
+
+        hits.append(now)
+        _RATE_LIMIT_HITS[key] = hits
+
+        if len(_RATE_LIMIT_HITS) > 10000:
+            _RATE_LIMIT_HITS.clear()
+            _RATE_LIMIT_HITS[key] = hits
+
+    return False
 
 
 def _website_booking_response(data, status=200):
-    """Формирует ответ API записи с CORS только для Taplink."""
+    """Формирует ответ API записи с CORS только для разрешённых доменов."""
     response = jsonify(data)
+    origin = _request_origin()
 
-    if request.headers.get("Origin") == WEBSITE_BOOKING_ORIGIN:
-        response.headers["Access-Control-Allow-Origin"] = WEBSITE_BOOKING_ORIGIN
+    if origin and origin in _allowed_origins():
+        response.headers["Access-Control-Allow-Origin"] = origin
         response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
         response.headers["Access-Control-Allow-Headers"] = "Content-Type"
         response.headers["Vary"] = "Origin"
 
     return response, status
-
-
-def _website_booking_origin_allowed():
-    return request.headers.get("Origin") == WEBSITE_BOOKING_ORIGIN
 
 
 @app.route(
@@ -202,11 +252,17 @@ def website_booking_slots():
 
     if request.method == "OPTIONS":
         response = app.make_response(("", 204))
-        response.headers["Access-Control-Allow-Origin"] = WEBSITE_BOOKING_ORIGIN
+        response.headers["Access-Control-Allow-Origin"] = _request_origin()
         response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
         response.headers["Access-Control-Allow-Headers"] = "Content-Type"
         response.headers["Vary"] = "Origin"
         return response
+
+    if _rate_limited("slots"):
+        return _website_booking_response(
+            {"error": "Слишком много запросов. Попробуйте через несколько минут."},
+            429,
+        )
 
     data = request.get_json(silent=True)
 
@@ -255,11 +311,17 @@ def website_booking_submit():
 
     if request.method == "OPTIONS":
         response = app.make_response(("", 204))
-        response.headers["Access-Control-Allow-Origin"] = WEBSITE_BOOKING_ORIGIN
+        response.headers["Access-Control-Allow-Origin"] = _request_origin()
         response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
         response.headers["Access-Control-Allow-Headers"] = "Content-Type"
         response.headers["Vary"] = "Origin"
         return response
+
+    if _rate_limited("submit"):
+        return _website_booking_response(
+            {"error": "Слишком много запросов. Попробуйте через несколько минут."},
+            429,
+        )
 
     data = request.get_json(silent=True)
 

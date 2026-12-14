@@ -10,6 +10,7 @@ from booking_guard import (
     create_attempt,
     finish_attempt,
     get_reconciliation_candidates,
+    release_stale_locks,
     update_record_presence,
 )
 from direct_booking import book_one, create_direct_booking_client
@@ -360,3 +361,12 @@ def execute_booking(
         client_name=client_name,
         client_phone=client_phone,
     )
+
+
+def release_stale_booking_locks() -> dict[str, int]:
+    """Снимает зависшие блокировки, не прерывая работу бота при ошибке."""
+    try:
+        return release_stale_locks()
+    except Exception as exc:
+        log.warning("Не удалось снять зависшие блокировки (%s)", type(exc).__name__)
+        return {"released": 0, "attempts": 0}
