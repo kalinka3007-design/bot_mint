@@ -56,7 +56,7 @@ def test_release_stale_locks_uses_default_ttl(monkeypatch):
 
     delete_query, delete_params = conn.queries[0]
     assert "make_interval" in delete_query
-    assert delete_params == (30, 120)
+    assert delete_params == (15, 20)
 
 
 def test_release_stale_locks_reads_ttl_from_env(monkeypatch):
@@ -78,7 +78,7 @@ def test_release_stale_locks_ignores_broken_ttl(monkeypatch):
 
     guard.release_stale_locks()
 
-    assert conn.queries[0][1] == (30, 120)
+    assert conn.queries[0][1] == (15, 20)
 
 
 def test_release_stale_locks_marks_hung_attempts(monkeypatch):

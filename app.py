@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 
 from flask import Flask, jsonify, request
 
+import db
 import website_stats
 from content import BOOKING, MASTERS
 from website_booking import (
@@ -67,7 +68,23 @@ def home():
 
 @app.route("/health")
 def health():
-    return "OK", 200
+    """Liveness для Render: приложение отвечает, база намеренно не проверяется."""
+    return jsonify({"status": "ok"}), 200
+
+
+@app.route("/health/db")
+def health_database():
+    """Readiness: проверяет, что PostgreSQL (Neon) отвечает."""
+    if not db.database_url():
+        return jsonify({"status": "ok", "database": "not_configured"}), 200
+
+    try:
+        db.ping()
+    except Exception:
+        log.exception("Health check: PostgreSQL недоступен")
+        return jsonify({"status": "degraded", "database": "error"}), 503
+
+    return jsonify({"status": "ok", "database": "ok"}), 200
 
 
 @app.route("/api/public/catalog", methods=["GET"])
@@ -101,6 +118,12 @@ def public_catalog():
 @app.route("/api/public/stats", methods=["POST", "OPTIONS"])
 def public_stats_event():
     """Принимает анонимные события сайта для отдельной статистики."""
+    if request.method != "OPTIONS" and _rate_limited("stats"):
+        response = jsonify({"error": "Слишком много запросов. Попробуйте позже."})
+        response.status_code = 429
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        return response
+
     if request.method == "OPTIONS":
         response = app.make_response(("", 204))
     else:
@@ -178,7 +201,7 @@ _RATE_LIMIT_LOCK = threading.Lock()
 _RATE_LIMIT_HITS: dict[str, list[float]] = {}
 
 # вид запроса: (сколько запросов, за сколько секунд)
-RATE_LIMITS = {"slots": (60, 300), "submit": (12, 300)}
+RATE_LIMITS = {"slots": (60, 300), "submit": (12, 300), "stats": (60, 300)}
 
 
 def _allowed_origins() -> set[str]:
@@ -367,14 +390,12 @@ def website_booking_submit():
 
 
 def run_flask():
+    from waitress import serve
+
     port = int(os.environ.get("PORT", 5000))
-    log.info("Flask стартует на 0.0.0.0:%d", port)
-    app.run(
-        host="0.0.0.0",
-        port=port,
-        threaded=True,
-        use_reloader=False,
-    )
+    threads = int(os.environ.get("WEB_THREADS", "8"))
+    log.info("Flask стартует на 0.0.0.0:%d (waitress, threads=%d)", port, threads)
+    serve(app, host="0.0.0.0", port=port, threads=threads)
 
 
 if __name__ == "__main__":

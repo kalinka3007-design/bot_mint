@@ -51,6 +51,12 @@ cp .env.example .env
 python app.py
 ```
 
+## Деплой на Render
+
+Конфигурация сервиса хранится в `render.yaml`: сборка — `pip install -r requirements.txt`, запуск — `python app.py` (бот в основном потоке, Flask под waitress в фоновом), health check — `/health` (liveness). Готовность базы проверяется отдельно: `/health/db`.
+
+Python зафиксирован на 3.13 через `.python-version` и `PYTHON_VERSION`. Секреты (`TELEGRAM_TOKEN`, `ADMIN_CHAT_ID`, `DIKIDI_PHONE`, `DIKIDI_PASSWORD`, `DATABASE_URL`, `BOOKING_TOKEN_SECRET`) задаются в дашборде Render; `WEBSITE_BOOKING_ORIGIN` по умолчанию `https://taplink.cc`. `/health/db` отвечает 503, если `DATABASE_URL` задан, но база не отвечает; число потоков waitress настраивается через `WEB_THREADS` (по умолчанию 8).
+
 ## Проверки перед публикацией
 
 ```bash

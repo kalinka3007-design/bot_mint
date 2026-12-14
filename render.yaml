@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: mintglow-bot
+    runtime: python
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13"
+      - key: TELEGRAM_TOKEN
+        sync: false
+      - key: ADMIN_CHAT_ID
+        sync: false
+      - key: DIKIDI_COMPANY_ID
+        value: "1330084"
+      - key: DIKIDI_PHONE
+        sync: false
+      - key: DIKIDI_PASSWORD
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: BOOKING_TOKEN_SECRET
+        sync: false
+      - key: WEBSITE_BOOKING_ORIGIN
+        value: https://taplink.cc

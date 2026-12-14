@@ -17,8 +17,9 @@ import tempfile
 import threading
 from typing import Any
 
-import psycopg
 from psycopg.types.json import Jsonb
+
+from db import connection
 
 MSK = datetime.timezone(datetime.timedelta(hours=3))
 STATS_FILE = os.getenv("STATS_FILE", "stats.json")
@@ -61,14 +62,10 @@ stats: dict[str, Any] = {
 
 
 def _connect():
-    database_url = os.getenv("DATABASE_URL")
-    if not database_url:
+    if not (os.getenv("DATABASE_URL") or "").strip():
         return None
-    return psycopg.connect(
-        database_url,
-        connect_timeout=10,
-        prepare_threshold=None,
-    )
+
+    return connection()
 
 
 def _snapshot() -> dict[str, Any]:

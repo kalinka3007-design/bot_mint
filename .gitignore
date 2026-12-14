@@ -15,6 +15,10 @@ __pycache__/
 .venv/
 venv/
 
+# Покрытие тестов
+.coverage
+htmlcov/
+
 # Резервные копии и временные файлы
 stats.json
 .backup/

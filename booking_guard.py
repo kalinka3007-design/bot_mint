@@ -8,8 +8,9 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any
 
-import psycopg
 from psycopg.types.json import Jsonb
+
+from db import connection
 
 _schema_lock = threading.Lock()
 _schema_ready = False
@@ -102,15 +103,10 @@ class InvalidBookingDurationError(ValueError):
 
 
 def _connect():
-    database_url = os.getenv("DATABASE_URL")
-    if not database_url:
+    if not (os.getenv("DATABASE_URL") or "").strip():
         raise RuntimeError("Не задан DATABASE_URL. Бронирование остановлено для безопасности.")
 
-    return psycopg.connect(
-        database_url,
-        connect_timeout=10,
-        prepare_threshold=None,
-    )
+    return connection()
 
 
 def init_db() -> None:
@@ -471,7 +467,6 @@ def finish_attempt(
                     booking_day,
                 ),
             )
-
 
         # Отказ DiKidi до сохранения означает, что записи в журнале
         # точно нет. Блокировка снимается сразу, а не по TTL, иначе

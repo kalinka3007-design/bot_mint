@@ -8,8 +8,9 @@ import threading
 from collections import Counter
 from typing import Any
 
-import psycopg
 from psycopg.types.json import Jsonb
+
+from db import connection
 
 MSK = datetime.timezone(datetime.timedelta(hours=3))
 
@@ -48,15 +49,10 @@ CREATE INDEX IF NOT EXISTS idx_website_stats_event_type_created
 
 
 def _connect():
-    database_url = os.getenv("DATABASE_URL")
-    if not database_url:
+    if not (os.getenv("DATABASE_URL") or "").strip():
         raise RuntimeError("Не задан DATABASE_URL.")
 
-    return psycopg.connect(
-        database_url,
-        connect_timeout=10,
-        prepare_threshold=None,
-    )
+    return connection()
 
 
 def init_db() -> None:
