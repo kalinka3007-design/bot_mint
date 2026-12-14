@@ -20,6 +20,7 @@ from telegram.ext import (
 )
 
 import menu_views
+import slot_views
 import stats_store
 from booking_flow import parse_booking_contact_message
 from booking_service import (
@@ -28,22 +29,19 @@ from booking_service import (
     reconcile_uncertain_locks,
     release_stale_booking_locks,
 )
-from content import BOOKING, MASTERS, chat_url
+from content import BOOKING, MASTERS
 from menu_views import find_service
 from slot_finder import (
-    MAX_4H_OPTIONS,
     SERVICE_BY_ID,
     VIRTUAL_SERVICES,
     _4h_search,
-    _get_filterable_masters,
     _masters_for_service,
     _sort_masters,
     dikidi,
     slot_callback,
 )
-from slot_logic import _format_ru_date
 from stats_store import MSK, stats
-from utils import hp, kb, safe_edit
+from utils import kb, safe_edit
 
 log = logging.getLogger(__name__)
 
@@ -227,19 +225,13 @@ async def _deeplink_slots(update: Update, context: ContextTypes.DEFAULT_TYPE, si
     sorted_masters = dict(_sort_masters(filtered))
     context.user_data["slot_msrv_masters"] = sorted_masters
 
-    rows = [
-        [InlineKeyboardButton(n, callback_data=f"slot:msrv_go:{mid}")]
-        for mid, n in sorted_masters.items()
-    ]
-    rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
-
-    await message.reply_text(
-        hp(
-            f"📅 Запись → {service['name']}",
-            f"✅ {service['name']} — {service['price']}\n\nВыберите мастера:",
-        ),
-        reply_markup=kb(*rows),
+    text, rows = slot_views.masters_for_service_screen(
+        service,
+        sorted_masters,
+        "main:booking",
+        show_back=False,
     )
+    await message.reply_text(text, reply_markup=kb(*rows))
 
 
 async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE, virtual_code: str):
@@ -261,46 +253,17 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE, v
     options, error, days = await _4h_search(service["base_service_id"])
 
     if error == "not_enough_masters" or not options:
-        msg = (
-            f"Здравствуйте! Хочу записаться на {service['name'].lower()}. "
-            f"Подскажите, как это можно организовать."
+        # В deep-link нет дерева категорий и кнопки возврата, а отказ DiKidi
+        # показывается как «нет вариантов»: повторный поиск здесь не предлагаем.
+        reason = "not_enough_masters" if error == "not_enough_masters" else "no_slots"
+        text, rows = slot_views.four_hands_no_options_screen(
+            virtual_code,
+            reason,
+            False,
+            admin_label="💬 Написать администратору",
+            show_back=False,
         )
-        admin_url = chat_url(msg)
-
-        if error == "not_enough_masters":
-            body = (
-                "⚠️ Сейчас недостаточно мастеров, которые выполняют эту услугу.\n\n"
-                "Напишите администратору — он подскажет, как организовать процедуру."
-            )
-        elif virtual_code == "4hands_3h":
-            body = (
-                "⚠️ На 3 часа не нашлось времени, когда два мастера свободны одновременно.\n\n"
-                "3 часа — длинный сеанс, два мастера редко свободны одновременно. "
-                "На 2 часа найти легче — их проще совместить."
-            )
-        else:
-            body = (
-                "⚠️ На ближайшие 37 дней нет подходящих вариантов.\n\n"
-                "Напишите администратору — он подскажет, как организовать процедуру."
-            )
-
-        rows = []
-        if virtual_code == "4hands_3h" and error != "not_enough_masters":
-            rows.append(
-                [
-                    InlineKeyboardButton(
-                        "🤝 Показать варианты на 2 часа",
-                        callback_data="slot:4h_start:4hands_2h",
-                    )
-                ]
-            )
-        rows.append([InlineKeyboardButton("💬 Написать администратору", url=admin_url)])
-        rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
-
-        await message.reply_text(
-            hp(f"🤝 {service['name']}", body),
-            reply_markup=kb(*rows),
-        )
+        await message.reply_text(text, reply_markup=kb(*rows))
         return
 
     context.user_data["4h_all_options"] = options
@@ -311,43 +274,19 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE, v
     context.user_data["4h_filter_reason"] = None
     context.user_data["4h_context_name"] = None
 
-    service_name = service["name"]
-    n_dates = len({o["date"] for o in options})
-
-    lines = [f"🤝 {service_name}", ""]
-    lines.append(f"Найдено вариантов: {len(options)} (на {n_dates} датах)")
-    if len(options) < MAX_4H_OPTIONS:
-        lines.append(f"Поиск расширен на {days} дней.")
-    lines.append("")
-    for i, o in enumerate(options, 1):
-        lines.append(
-            f"{i}. {o['name_a']} + {o['name_b']} — {_format_ru_date(o['date'])} в {o['time']}"
-        )
-
-    rows = []
-    for i in range(0, len(options), 3):
-        row = [
-            InlineKeyboardButton(str(j + 1), callback_data=f"slot:4h_pick:{j}")
-            for j in range(i, min(i + 3, len(options)))
-        ]
-        rows.append(row)
-
-    filterable = _get_filterable_masters(context)
-    if len(filterable) >= 2:
-        names = list(filterable.items())
-        for i in range(0, len(names), 2):
-            row = [
-                InlineKeyboardButton(f"👩 {name}", callback_data=f"slot:4h_filter:{mid}")
-                for mid, name in names[i : i + 2]
-            ]
-            rows.append(row)
-
-    rows.append([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")])
-
-    await message.reply_text(
-        hp(f"🤝 {service_name}", "\n".join(lines)),
-        reply_markup=kb(*rows),
+    text, rows = slot_views.four_hands_list_screen(
+        options=options,
+        all_options=options,
+        service_name=service["name"],
+        filter_mid=None,
+        filter_reason=None,
+        context_name="",
+        searched_days=days,
+        has_tree=False,
+        show_back=False,
+        head_spacer=False,
     )
+    await message.reply_text(text, reply_markup=kb(*rows))
 
 
 # ==============================================

@@ -575,3 +575,45 @@ def test_four_hands_no_options_uses_virtual_service_names():
     text, _rows = slot_views.four_hands_no_options_screen("4hands_2h", "no_slots", has_tree=False)
 
     assert service_name in text
+
+
+# ==============================================
+# DEEP-LINK ВАРИАНТЫ ЭКРАНОВ
+# ==============================================
+
+
+def test_masters_for_service_screen_hides_back_row_when_disabled():
+    service = {"name": "Лазерная", "price": "3 000 ₽"}
+
+    _text, rows = slot_views.masters_for_service_screen(
+        service,
+        {"1": "Алла"},
+        "srv:laser:0",
+        show_back=False,
+    )
+
+    assert callbacks(rows) == ["slot:msrv_go:1", "main:menu"]
+
+
+def test_four_hands_list_screen_deeplink_variant_drops_back_row_and_spacer():
+    full_text, _ = four_hands_screen()
+    text, rows = four_hands_screen(show_back=False, head_spacer=False)
+
+    assert "◀️ К выбору длительности" not in labels(rows)
+    assert callbacks(rows)[-1] == "main:menu"
+    assert text.count("\n\nНайдено вариантов") == 1
+    assert full_text.count("\n\n\nНайдено вариантов") == 1
+
+
+def test_four_hands_no_options_deeplink_variant():
+    text, rows = slot_views.four_hands_no_options_screen(
+        "4hands_2h",
+        "no_slots",
+        has_tree=False,
+        admin_label="💬 Написать администратору",
+        show_back=False,
+    )
+
+    assert "На ближайшие 37 дней" in text
+    assert "💬 Написать администратору" in labels(rows)
+    assert "slot:back" not in " ".join(callbacks(rows))

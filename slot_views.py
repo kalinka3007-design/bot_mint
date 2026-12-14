@@ -88,6 +88,9 @@ def four_hands_list_screen(
     context_name: str,
     searched_days: int,
     has_tree: bool,
+    show_filters: bool = True,
+    show_back: bool = True,
+    head_spacer: bool = True,
 ) -> tuple[str, list[Row]]:
     lines = [f"🤝 {service_name}", ""]
     if filter_mid and filter_reason == "context":
@@ -95,8 +98,10 @@ def four_hands_list_screen(
     elif filter_mid:
         lines.append(f"👩 Фильтр: только с {_pair_master_name(all_options, filter_mid)}")
 
+    if filter_mid or head_spacer:
+        lines.append("")
+
     n_dates = len({o["date"] for o in options})
-    lines.append("")
     lines.append(f"Найдено вариантов: {len(options)} (на {n_dates} датах)")
     if len(all_options) < MAX_4H_OPTIONS:
         lines.append(f"Поиск расширен на {searched_days} дней.")
@@ -126,19 +131,24 @@ def four_hands_list_screen(
             [_btn(str(j + 1), f"slot:4h_pick:{j}") for j in range(i, min(i + 3, len(options)))]
         )
 
-    if filter_reason == "context":
-        rows.append([_btn("🔍 Показать все пары", "slot:4h_filter:all")])
-    else:
-        names = list(filterable_masters(all_options).items())
-        if len(names) >= 2:
-            for i in range(0, len(names), 2):
-                rows.append(
-                    [_btn(f"👩 {name}", f"slot:4h_filter:{mid}") for mid, name in names[i : i + 2]]
-                )
-            if filter_mid:
-                rows.append([_btn("🔍 Показать все пары", "slot:4h_filter:all")])
+    if show_filters:
+        if filter_reason == "context":
+            rows.append([_btn("🔍 Показать все пары", "slot:4h_filter:all")])
+        else:
+            names = list(filterable_masters(all_options).items())
+            if len(names) >= 2:
+                for i in range(0, len(names), 2):
+                    rows.append(
+                        [
+                            _btn(f"👩 {name}", f"slot:4h_filter:{mid}")
+                            for mid, name in names[i : i + 2]
+                        ]
+                    )
+                if filter_mid:
+                    rows.append([_btn("🔍 Показать все пары", "slot:4h_filter:all")])
 
-    rows.append(_back_to_durations_row(has_tree))
+    if show_back:
+        rows.append(_back_to_durations_row(has_tree))
     rows.append(_main_menu_row())
 
     return hp(f"🤝 {service_name}", "\n".join(lines)), rows
@@ -172,6 +182,9 @@ def four_hands_no_options_screen(
     virtual_code: str,
     reason: str,
     has_tree: bool,
+    *,
+    admin_label: str = "💬 Уточнить время у администратора",
+    show_back: bool = True,
 ) -> tuple[str, list[Row]]:
     service = VIRTUAL_SERVICES.get(virtual_code, {})
     service_name = service.get("name", "Электроэпиляция в 4 руки")
@@ -209,8 +222,9 @@ def four_hands_no_options_screen(
         rows.append([_btn("🔄 Повторить поиск", f"slot:4h_start:{virtual_code}")])
     if virtual_code == "4hands_3h" and reason == "no_slots":
         rows.append([_btn("🤝 Показать варианты на 2 часа", "slot:4h_start:4hands_2h")])
-    rows.append([_btn("💬 Уточнить время у администратора", url=admin_url)])
-    rows.append(_back_to_durations_row(has_tree))
+    rows.append([_btn(admin_label, url=admin_url)])
+    if show_back:
+        rows.append(_back_to_durations_row(has_tree))
     rows.append(_main_menu_row())
 
     return hp(f"🤝 {service_name}", body), rows
@@ -390,9 +404,12 @@ def masters_for_service_screen(
     service: dict,
     masters: dict[str, str],
     back_cb: str,
+    *,
+    show_back: bool = True,
 ) -> tuple[str, list[Row]]:
     rows = [[_btn(name, f"slot:msrv_go:{mid}")] for mid, name in masters.items()]
-    rows.append([_btn("◀️ Вернуться к услугам", back_cb)])
+    if show_back:
+        rows.append([_btn("◀️ Вернуться к услугам", back_cb)])
     rows.append(_main_menu_row())
     return (
         hp(
