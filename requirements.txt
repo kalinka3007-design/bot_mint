@@ -1,4 +1,4 @@
-python-telegram-bot[job-queue]>=21.0,<22.0
+python-telegram-bot[job-queue]>=22.8,<23.0
 Flask>=3.0,<4.0
 httpx[http2]>=0.28.1,<1.0
 python-dotenv>=1.2.3,<2.0
