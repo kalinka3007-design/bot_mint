@@ -6,7 +6,8 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: python app.py
     healthCheckPath: /health
-    autoDeploy: true
+    # Деплой только после зелёного CI: красный коммит в main не уедет в прод.
+    autoDeployTrigger: checksPass
     envVars:
       - key: PYTHON_VERSION
         value: "3.13"
