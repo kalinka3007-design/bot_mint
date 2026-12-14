@@ -25,9 +25,11 @@ jobs:
           set -euo pipefail
           git config user.name "claude-agent"
           git config user.email "claude-agent@users.noreply.github.com"
-          git apply --verbose /tmp/changes.patch
+          # GITHUB_TOKEN не может пушить изменения файлов .github/workflows
+          # (нужно отдельное право workflows). Поэтому из патча берём всё,
+          # кроме ci.yml: его правим через API, а этот воркфлоу удаляем там же.
+          git apply --verbose --exclude='.github/workflows/*' /tmp/changes.patch
           rm -rf .patchparts
-          rm -f .github/workflows/apply-patch.yml
           git add -A
           git commit -m "Лимит отправки 5 за 5 минут на IP, Sentry, тесты bot.py, гейт покрытия 71"
           git push origin HEAD:main
