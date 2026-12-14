@@ -1123,7 +1123,9 @@ def run_bot():
     app.add_error_handler(error_handler)
 
     log.info("Бот запущен!")
-    app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
+    # drop_pending_updates=False: иначе всё, что пришло в окно деплоя,
+    # молча выбрасывается и человек, нажавший «Записаться», не получает ответа.
+    app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=False)
 
 
 if __name__ == "__main__":

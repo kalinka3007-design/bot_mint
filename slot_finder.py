@@ -164,7 +164,7 @@ def _get_filtered_options(context) -> list[dict]:
 
 
 async def _4h_search_range(
-    base_sid: str, masters: dict[str, str], days_from: int = 0, days_to: int = None
+    base_sid: str, masters: dict[str, str], days_from: int = 0, days_to: int | None = None
 ) -> tuple[list[dict], bool]:
     """Возвращает (options, had_error)."""
     if days_to is None:

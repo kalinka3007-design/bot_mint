@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+from typing import TypedDict
 
 from telegram import InlineKeyboardButton
 
@@ -66,6 +67,15 @@ PREP_TITLES = {
 }
 
 Row = list[InlineKeyboardButton]
+
+
+class PurchaseScreen(TypedDict):
+    """Экран покупки абонемента: текст, клавиатура и данные для уведомления."""
+
+    total: int
+    extra: str
+    text: str
+    rows: list[Row]
 
 
 # ==============================================
@@ -359,7 +369,7 @@ def purchase_screen(
     breadcrumb: str,
     count: int,
     service_callback: str,
-) -> dict[str, object]:
+) -> PurchaseScreen:
     """Экран покупки абонемента и данные для уведомления администратору."""
     total = subscription_price(parse_price(service["price"]), count)
     parent_label = get_parent_short_name(parent_code)

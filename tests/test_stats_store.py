@@ -21,6 +21,10 @@ def _fresh_stats() -> dict:
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(stats_store, "STATS_FILE", str(tmp_path / "stats.json"))
     monkeypatch.setattr(stats_store, "stats", _fresh_stats())
+    # Сбрасываем накопленное состояние записи и не поднимаем фоновый поток.
+    monkeypatch.setattr(stats_store, "_dirty", False)
+    monkeypatch.setattr(stats_store, "_last_saved_at", 0.0)
+    monkeypatch.setattr(stats_store, "_flusher_started", True)
     return stats_store
 
 
@@ -94,3 +98,35 @@ def test_read_file_returns_none_for_missing_or_broken_file(store, tmp_path):
 
     (tmp_path / "stats.json").write_text("not json", encoding="utf-8")
     assert store._read_file() is None
+
+
+def test_save_debounces_writes_between_interval(store, monkeypatch):
+    written = []
+    monkeypatch.setattr(store, "SAVE_INTERVAL_SECONDS", 60.0)
+    monkeypatch.setattr(store, "_persist", lambda payload: written.append(payload))
+
+    store.bump("starts")
+    store.save()
+    store.bump("starts")
+    store.save()
+
+    assert len(written) == 1
+    assert written[0]["starts"] == 1
+
+    assert store.flush() is True
+    assert len(written) == 2
+    assert written[1]["starts"] == 2
+
+
+def test_flush_without_changes_does_nothing(store, monkeypatch):
+    monkeypatch.setattr(store, "_persist", lambda payload: None)
+
+    assert store.flush() is False
+
+
+def test_forced_flush_writes_even_without_changes(store, monkeypatch):
+    written = []
+    monkeypatch.setattr(store, "_persist", lambda payload: written.append(payload))
+
+    assert store.flush(force=True) is True
+    assert len(written) == 1
