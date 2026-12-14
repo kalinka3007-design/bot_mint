@@ -57,17 +57,22 @@ python app.py
 
 Python зафиксирован на 3.13 через `.python-version` и `PYTHON_VERSION`. Секреты (`TELEGRAM_TOKEN`, `ADMIN_CHAT_ID`, `DIKIDI_PHONE`, `DIKIDI_PASSWORD`, `DATABASE_URL`, `BOOKING_TOKEN_SECRET`) задаются в дашборде Render; `WEBSITE_BOOKING_ORIGIN` по умолчанию `https://taplink.cc`. `/health/db` отвечает 503, если `DATABASE_URL` задан, но база не отвечает; число потоков waitress настраивается через `WEB_THREADS` (по умолчанию 8).
 
+Деплой запускается только после успешных проверок CI (`autoDeployTrigger: checksPass`): красный коммит в `main` в прод не уезжает.
+
 ## Проверки перед публикацией
 
 ```bash
 ruff check .
 ruff format --check .
 python -m compileall -q .
-mypy slot_logic.py menu_views.py slot_views.py booking_flow.py booking_guard.py \
-  booking_service.py db.py dikidi_client.py direct_booking.py stats_store.py utils.py \
-  website_booking.py website_stats.py
-pytest --cov --cov-report=term-missing --cov-fail-under=55
+mypy .                       # все модули: новый файл попадает в проверку сам
+pytest --cov --cov-report=term-missing --cov-fail-under=65
 ```
+
+То же самое гоняет CI на каждый пуш и pull request. В `bot.py` и `slot_finder.py`
+mypy отключён не целиком, а только по кодам `union-attr`, `index` и `arg-type`:
+остальные ошибки там тоже роняют сборку. Зависимости обновляет dependabot
+(`.github/dependabot.yml`) — раз в неделю, PR от него проходят тот же CI.
 
 ## Структура
 
@@ -88,3 +93,10 @@ pytest --cov --cov-report=term-missing --cov-fail-under=55
 - `tests/` — автоматические тесты
 
 Секреты и файлы авторизованной сессии DiKidi нельзя добавлять в Git.
+
+## Статистика
+
+Статистика бота копится в памяти и сбрасывается в Neon не чаще раза в
+`STATS_SAVE_INTERVAL_SECONDS` (по умолчанию 15 секунд): фоновым потоком, на
+следующем действии после интервала или при выходе процесса. Раньше строка
+JSONB перезаписывалась на каждое нажатие в боте.
