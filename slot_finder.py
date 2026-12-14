@@ -119,7 +119,7 @@ def _format_duration(minutes) -> str:
     # вроде «около 2 ч 30 мин» для комплексов.
     if isinstance(minutes, str):
         return minutes.strip()
-    if isinstance(minutes, bool) or not isinstance(minutes, (int, float)):
+    if isinstance(minutes, bool) or not isinstance(minutes, int | float):
         return str(minutes)
     minutes = int(minutes)
     h, m = divmod(minutes, 60)

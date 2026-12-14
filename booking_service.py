@@ -272,7 +272,7 @@ def reconcile_deleted_bookings() -> dict[str, int | bool]:
         for day, day_items in by_date.items():
             try:
                 records = client.appointments.get_records(day, day)
-                if not isinstance(records, (list, tuple)):
+                if not isinstance(records, list | tuple):
                     raise RuntimeError("DiKidi returned an incomplete journal result")
 
                 record_ids = set()
