@@ -22,8 +22,10 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(stats_store, "STATS_FILE", str(tmp_path / "stats.json"))
     monkeypatch.setattr(stats_store, "stats", _fresh_stats())
     # Сбрасываем накопленное состояние записи и не поднимаем фоновый поток.
+    # Минус бесконечность, а не 0: на свежей машине time.monotonic() меньше
+    # интервала, и «первая запись» иначе откладывалась бы.
     monkeypatch.setattr(stats_store, "_dirty", False)
-    monkeypatch.setattr(stats_store, "_last_saved_at", 0.0)
+    monkeypatch.setattr(stats_store, "_last_saved_at", float("-inf"))
     monkeypatch.setattr(stats_store, "_flusher_started", True)
     return stats_store
 
