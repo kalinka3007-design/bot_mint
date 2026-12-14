@@ -6,7 +6,8 @@ import logging
 import os
 import uuid
 from collections import defaultdict
-from datetime import date, datetime, time as dtime, timedelta
+from datetime import date, datetime, timedelta
+from datetime import time as dtime
 from itertools import combinations
 from zoneinfo import ZoneInfo
 

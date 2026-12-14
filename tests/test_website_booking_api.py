@@ -1,5 +1,6 @@
-import app as flask_app
 import pytest
+
+import app as flask_app
 import website_booking
 
 ORIGIN = "https://taplink.cc"
