@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import atexit
 import copy
 import datetime
 import json
@@ -15,6 +16,7 @@ import logging
 import os
 import tempfile
 import threading
+import time
 from typing import Any
 
 from psycopg.types.json import Jsonb
@@ -23,7 +25,17 @@ from db import connection
 
 MSK = datetime.timezone(datetime.timedelta(hours=3))
 STATS_FILE = os.getenv("STATS_FILE", "stats.json")
+# Как часто сбрасывать накопленные изменения в Neon. Раньше запись шла на
+# каждое действие в боте: одна и та же строка JSONB перезаписывалась целиком
+# до 15 раз за сессию пользователя.
+SAVE_INTERVAL_SECONDS = float(os.getenv("STATS_SAVE_INTERVAL_SECONDS", "15"))
+
 _STATS_LOCK = threading.RLock()
+_SAVE_LOCK = threading.Lock()
+_FLUSHER_LOCK = threading.Lock()
+_dirty = False
+_last_saved_at = 0.0
+_flusher_started = False
 log = logging.getLogger(__name__)
 
 _STATS_TABLE_SQL = """
@@ -158,11 +170,8 @@ def bump_category(code: str, by: int = 1) -> None:
         stats["categories"][code] = stats["categories"].get(code, 0) + by
 
 
-def save() -> None:
-    """Сохраняет статистику в Neon; без DATABASE_URL использует локальный JSON."""
-    with _STATS_LOCK:
-        payload = _snapshot()
-
+def _persist(payload: dict[str, Any]) -> None:
+    """Пишет снимок в Neon; без DATABASE_URL или при ошибке — в локальный JSON."""
     try:
         conn = _connect()
         if conn is None:
@@ -187,6 +196,75 @@ def save() -> None:
             _write_file(payload)
         except Exception:
             log.exception("Не удалось сохранить резервную статистику в JSON")
+
+
+def flush(force: bool = False) -> bool:
+    """Сбрасывает накопленные изменения. Возвращает True, если была запись."""
+    global _dirty, _last_saved_at
+
+    with _SAVE_LOCK:
+        if not _dirty and not force:
+            return False
+
+        with _STATS_LOCK:
+            payload = _snapshot()
+
+        # Флаг снимаем до записи: если запись упадёт и _persist уйдёт в файл,
+        # повторно гонять её на каждый следующий save() не нужно.
+        _dirty = False
+        _last_saved_at = time.monotonic()
+        _persist(payload)
+
+    return True
+
+
+def save() -> None:
+    """Отмечает статистику изменённой и пишет её не чаще SAVE_INTERVAL_SECONDS.
+
+    Между записями изменения копятся в памяти: их сбрасывает следующий save()
+    после интервала, фоновый поток раз в интервал или выход из процесса.
+    """
+    global _dirty
+
+    with _STATS_LOCK:
+        _dirty = True
+
+    if time.monotonic() - _last_saved_at >= SAVE_INTERVAL_SECONDS:
+        flush()
+
+    _ensure_flusher()
+
+
+def _ensure_flusher() -> None:
+    """Поднимает единственный фоновый поток, который сбрасывает изменения."""
+    global _flusher_started
+
+    if _flusher_started:
+        return
+
+    with _FLUSHER_LOCK:
+        if _flusher_started:
+            return
+        _flusher_started = True
+
+    atexit.register(_flush_at_exit)
+    threading.Thread(target=_flusher_loop, name="stats-flusher", daemon=True).start()
+
+
+def _flusher_loop() -> None:
+    while True:
+        time.sleep(SAVE_INTERVAL_SECONDS)
+        try:
+            flush()
+        except Exception:
+            log.exception("Не удалось сбросить статистику из фонового потока")
+
+
+def _flush_at_exit() -> None:
+    try:
+        flush(force=True)
+    except Exception:
+        log.exception("Не удалось сбросить статистику при выходе")
 
 
 def load() -> None:
