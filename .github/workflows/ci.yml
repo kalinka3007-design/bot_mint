@@ -49,5 +49,5 @@ jobs:
         run: mypy .
 
       - name: Тесты и покрытие
-        # Гейт поднят с 55: фактическое покрытие 70, держим запас в 5 пунктов.
-        run: pytest --cov --cov-report=term-missing --cov-fail-under=65
+        # Гейт поднят с 65: фактическое покрытие 76, держим запас в 5 пунктов.
+        run: pytest --cov --cov-report=term-missing --cov-fail-under=71
