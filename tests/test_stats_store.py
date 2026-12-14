@@ -1,57 +1,96 @@
+import copy
+import datetime
 import json
-import subprocess
-import sys
 
+import pytest
 
-def test_save_writes_valid_json_and_preserves_counters(tmp_path):
-    stats_file = tmp_path / "stats.json"
-    code = """
 import stats_store
-stats_store.bump("starts", 3)
-stats_store.bump("funnel.master_menu")
-stats_store.save()
-"""
-    import os
 
-    env = os.environ.copy()
-    env.pop("DATABASE_URL", None)
-    env["STATS_FILE"] = str(stats_file)
 
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        env=env,
-        capture_output=True,
-        text=True,
+def _fresh_stats() -> dict:
+    data = copy.deepcopy(stats_store.stats)
+    data["starts"] = 0
+    data["clicks"] = 0
+    data["categories"] = {}
+    data["funnel"] = {key: 0 for key in data["funnel"]}
+    data["started_at"] = datetime.datetime.now(stats_store.MSK)
+    return data
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setattr(stats_store, "STATS_FILE", str(tmp_path / "stats.json"))
+    monkeypatch.setattr(stats_store, "stats", _fresh_stats())
+    return stats_store
+
+
+def test_bump_and_bump_category(store):
+    store.bump("starts", 3)
+    store.bump("funnel.master_menu")
+    store.bump_category("laser", 2)
+    store.bump_category("laser")
+
+    assert store.stats["starts"] == 3
+    assert store.stats["funnel"]["master_menu"] == 1
+    assert store.stats["categories"]["laser"] == 3
+
+
+def test_snapshot_serializes_started_at(store):
+    snapshot = store._snapshot()
+
+    assert isinstance(snapshot["started_at"], str)
+
+
+def test_save_without_database_writes_json(store, monkeypatch, tmp_path):
+    monkeypatch.setattr(store, "_connect", lambda: None)
+    store.bump("clicks", 5)
+
+    store.save()
+
+    saved = json.loads((tmp_path / "stats.json").read_text(encoding="utf-8"))
+    assert saved["clicks"] == 5
+
+
+def test_save_falls_back_to_file_on_database_error(store, monkeypatch, tmp_path):
+    def broken_connect():
+        raise RuntimeError("database is down")
+
+    monkeypatch.setattr(store, "_connect", broken_connect)
+    store.bump("starts", 2)
+
+    store.save()
+
+    saved = json.loads((tmp_path / "stats.json").read_text(encoding="utf-8"))
+    assert saved["starts"] == 2
+
+
+def test_load_without_database_restores_file(store, monkeypatch, tmp_path):
+    monkeypatch.setattr(store, "_connect", lambda: None)
+    (tmp_path / "stats.json").write_text(
+        json.dumps({"starts": 9, "clicks": 4, "funnel": {}, "categories": {}}),
+        encoding="utf-8",
     )
-    assert result.returncode == 0, result.stderr
-    data = json.loads(stats_file.read_text(encoding="utf-8"))
-    assert data["starts"] == 3
-    assert data["funnel"]["master_menu"] == 1
-    assert "started_at" in data
+
+    store.load()
+
+    assert store.stats["starts"] == 9
+    assert store.stats["clicks"] == 4
 
 
-def test_save_replaces_previous_valid_file(tmp_path):
-    stats_file = tmp_path / "stats.json"
-    stats_file.write_text('{"old": true}', encoding="utf-8")
+def test_load_falls_back_to_file_on_database_error(store, monkeypatch, tmp_path):
+    def broken_connect():
+        raise RuntimeError("database is down")
 
-    code = """
-import stats_store
-stats_store.bump("clicks", 2)
-stats_store.save()
-"""
-    import os
+    monkeypatch.setattr(store, "_connect", broken_connect)
+    (tmp_path / "stats.json").write_text(json.dumps({"starts": 7}), encoding="utf-8")
 
-    env = os.environ.copy()
-    env.pop("DATABASE_URL", None)
-    env["STATS_FILE"] = str(stats_file)
+    store.load()
 
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    data = json.loads(stats_file.read_text(encoding="utf-8"))
-    assert data["clicks"] == 2
-    assert "old" not in data
+    assert store.stats["starts"] == 7
+
+
+def test_read_file_returns_none_for_missing_or_broken_file(store, tmp_path):
+    assert store._read_file() is None
+
+    (tmp_path / "stats.json").write_text("not json", encoding="utf-8")
+    assert store._read_file() is None

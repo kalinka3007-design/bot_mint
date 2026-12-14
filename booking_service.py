@@ -149,6 +149,7 @@ def execute_registered_booking(
     """
 
     operation = BookingOperationResult(registered=True)
+    client_error_type: str | None = None
 
     try:
         client = _get_client()
@@ -225,11 +226,11 @@ def execute_registered_booking(
 
     for item in operation.items:
         booking = item.booking
-        result = item.result
+        item_result: Any | None = item.result
 
         record_id = None
-        if item.success and result is not None:
-            record_id = getattr(result, "record_id", None) or getattr(result, "id", None)
+        if item.success and item_result is not None:
+            record_id = getattr(item_result, "record_id", None) or getattr(item_result, "id", None)
 
         stored_results.append(
             {

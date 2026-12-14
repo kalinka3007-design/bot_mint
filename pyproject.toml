@@ -25,3 +25,10 @@ disallow_untyped_defs = false
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra -q"
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*", ".venv/*"]
+
+[tool.coverage.report]
+skip_empty = true

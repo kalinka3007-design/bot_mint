@@ -63,14 +63,17 @@ Python зафиксирован на 3.13 через `.python-version` и `PYTHO
 ruff check .
 ruff format --check .
 python -m compileall -q .
-pytest
+mypy slot_logic.py booking_guard.py booking_service.py db.py dikidi_client.py \
+  direct_booking.py stats_store.py utils.py website_booking.py website_stats.py
+pytest --cov --cov-report=term-missing --cov-fail-under=38
 ```
 
 ## Структура
 
 - `bot.py` — Telegram-интерфейс и обработчики
 - `content.py` — услуги, цены и тексты
-- `slot_finder.py` — поиск мастеров и свободного времени
+- `slot_finder.py` — Telegram-сценарии поиска мастеров и свободного времени
+- `slot_logic.py` — чистая логика слотов: индексы услуг, фильтрация, форматирование
 - `dikidi_client.py` — чтение каталога и расписания DiKidi
 - `direct_booking.py` — создание и проверка записей в DiKidi
 - `booking_service.py` — общий безопасный процесс записи

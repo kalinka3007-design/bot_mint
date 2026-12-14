@@ -6,7 +6,8 @@ import os
 from telegram import InlineKeyboardMarkup
 
 MAX_MSG_LEN = 4000
-ADMIN_ID = int(os.getenv("ADMIN_CHAT_ID")) if os.getenv("ADMIN_CHAT_ID") else None
+_ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID")
+ADMIN_ID = int(_ADMIN_CHAT_ID) if _ADMIN_CHAT_ID else None
 
 
 def kb(*rows) -> InlineKeyboardMarkup:

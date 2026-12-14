@@ -33,8 +33,7 @@ jobs:
       - name: Установка зависимостей
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install "ruff==0.6.9" "pytest>=8,<9"
+          pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Линтер
         run: ruff check --output-format=github .
@@ -45,5 +44,11 @@ jobs:
       - name: Компиляция
         run: python -m compileall -q .
 
-      - name: Тесты
-        run: pytest
+      - name: Типы
+        run: |
+          mypy slot_logic.py booking_guard.py booking_service.py db.py \
+            dikidi_client.py direct_booking.py stats_store.py utils.py \
+            website_booking.py website_stats.py
+
+      - name: Тесты и покрытие
+        run: pytest --cov --cov-report=term-missing --cov-fail-under=38

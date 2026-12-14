@@ -56,7 +56,7 @@ class SecureTokenStorage(TokenStorage):
 
     def __init__(self, file_path: str | Path):
         super().__init__(file_path)
-        self.file_path = Path(self.file_path).resolve()
+        self.file_path: Path = Path(file_path).resolve()
 
     def save(
         self,
@@ -907,9 +907,10 @@ def book_one(
         unique_key = secrets.token_hex(16)
 
         try:
+            sdk_service_ids: list[str | int] = [str(sid) for sid in service_ids]
             reservation = client.appointments.reserve_time(
                 master_id=master_id,
-                service_ids=service_ids,
+                service_ids=sdk_service_ids,
                 time_str=dikidi_time,
                 unique_key=unique_key,
             )
