@@ -1,11 +1,10 @@
 import asyncio
 import os
 
-import pytest
-
 os.environ.setdefault("TELEGRAM_TOKEN", "000000000:test-token")
 
 import bot
+import menu_views
 
 
 class FakeMessage:
@@ -42,24 +41,28 @@ def run(coro):
 
 
 def test_parse_price_takes_integer_part():
-    assert bot.parse_price("1 500 / 2 000") == 1500
-    assert bot.parse_price("2 500 ₽") == 2500
-    assert bot.parse_price("без цены") == 0
+    assert menu_views.parse_price("1 500 / 2 000") == 1500
+    assert menu_views.parse_price("2 500 ₽") == 2500
+    assert menu_views.parse_price("без цены") == 0
 
 
 def test_format_money_uses_spaces():
-    assert bot.format_money(1500) == "1 500"
-    assert bot.format_money(1234567) == "1 234 567"
+    assert menu_views.format_money(1500) == "1 500"
+    assert menu_views.format_money(1234567) == "1 234 567"
 
 
 def test_get_parent_short_name_known_and_fallback():
-    assert bot.get_parent_short_name("laser") == "лазерную эпиляцию"
-    assert bot.get_parent_short_name("custom") == "custom"
+    assert menu_views.get_parent_short_name("laser") == "лазерную эпиляцию"
+    assert menu_views.get_parent_short_name("custom") == "custom"
 
 
 def test_telegram_service_visible_hides_configured_ids():
-    assert bot._telegram_service_visible({"url": "https://dkd.su/1330084/s/20814603"}) is False
-    assert bot._telegram_service_visible({"url": "https://dkd.su/1330084/s/21047026"}) is True
+    assert (
+        menu_views._telegram_service_visible({"url": "https://dkd.su/1330084/s/20814603"}) is False
+    )
+    assert (
+        menu_views._telegram_service_visible({"url": "https://dkd.su/1330084/s/21047026"}) is True
+    )
 
 
 def test_find_service_by_callback():
@@ -67,7 +70,7 @@ def test_find_service_by_callback():
         (code, category) for code, category in bot.BOOKING.items() if category.get("services")
     )
 
-    service, parent_code, title = bot.find_service(f"srv:{code}:0")
+    service, parent_code, title = menu_views.find_service(f"srv:{code}:0")
 
     assert service == category["services"][0]
     assert parent_code == code
@@ -75,7 +78,7 @@ def test_find_service_by_callback():
 
 
 def test_find_service_returns_empty_for_unknown_callback():
-    assert bot.find_service("unknown:1") == (None, None, None)
+    assert menu_views.find_service("unknown:1") == (None, None, None)
 
 
 def test_main_menu_keyboard_has_admin_stats_row(monkeypatch):
@@ -105,22 +108,6 @@ def test_fmt_top_categories_without_data(monkeypatch):
     monkeypatch.setitem(bot.stats, "categories", {})
 
     assert bot.fmt_top_categories() == "— нет данных —"
-
-
-@pytest.mark.parametrize(
-    ("message", "expected_name", "expected_phone"),
-    [
-        ("Иван 89991234567", "Иван", "+79991234567"),
-        ("Анна-Мария +7 999 123-45-67", "Анна Мария", "+79991234567"),
-        ("+7 (999) 123-45-67", None, "+79991234567"),
-        ("без контактов", "без контактов", None),
-    ],
-)
-def test_parse_booking_contact_message(message, expected_name, expected_phone):
-    name, phone = bot._parse_booking_contact_message(message)
-
-    assert name == expected_name
-    assert phone == expected_phone
 
 
 def test_start_command_sends_main_menu(monkeypatch):

@@ -652,6 +652,7 @@ PRICE_TEXTS = {
 }
 
 ABONEMENT_SECTIONS = ("laser", "body")
+PREP_SECTIONS = ("epilation", "laser", "depilation")
 
 # ==============================================
 # МАСТЕРА

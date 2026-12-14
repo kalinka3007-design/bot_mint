@@ -193,5 +193,35 @@ def _plural_bookings(n: int) -> str:
     return "записей"
 
 
+def parse_service_callback(data: str, tree: dict) -> tuple[dict | None, str]:
+    """callback_data услуги из дерева мастера → (услуга, callback возврата)."""
+    parts = data.split(":")
+    try:
+        if parts[1] == "srv" and len(parts) == 4:
+            code, idx = parts[2], int(parts[3])
+            cat = tree.get(code)
+            if cat and "services" in cat:
+                return cat["services"][idx], f"slot:cat:{code}"
+        elif parts[1] == "srv2" and len(parts) == 5:
+            parent_code, sub_code, idx = parts[2], parts[3], int(parts[4])
+            parent = tree[parent_code]
+            sub = next(s for s in parent["sub"] if s["code"] == sub_code)
+            return sub["services"][idx], f"slot:sub:{parent_code}:{sub_code}"
+        elif parts[1] == "srv3" and len(parts) == 6:
+            parent_code, sub_code, sub2_code, idx = (
+                parts[2],
+                parts[3],
+                parts[4],
+                int(parts[5]),
+            )
+            parent = tree[parent_code]
+            sub = next(s for s in parent["sub"] if s["code"] == sub_code)
+            sub2 = next(s for s in sub["sub"] if s["code"] == sub2_code)
+            return sub2["services"][idx], f"slot:sub2:{parent_code}:{sub_code}:{sub2_code}"
+    except (KeyError, IndexError, ValueError, StopIteration):
+        return None, ""
+    return None, ""
+
+
 SERVICE_BY_ID, SERVICE_PATH = _build_indexes()
 VIRTUAL_SERVICES = _build_virtual_index()

@@ -63,17 +63,21 @@ Python зафиксирован на 3.13 через `.python-version` и `PYTHO
 ruff check .
 ruff format --check .
 python -m compileall -q .
-mypy slot_logic.py booking_guard.py booking_service.py db.py dikidi_client.py \
-  direct_booking.py stats_store.py utils.py website_booking.py website_stats.py
-pytest --cov --cov-report=term-missing --cov-fail-under=38
+mypy slot_logic.py menu_views.py slot_views.py booking_flow.py booking_guard.py \
+  booking_service.py db.py dikidi_client.py direct_booking.py stats_store.py utils.py \
+  website_booking.py website_stats.py
+pytest --cov --cov-report=term-missing --cov-fail-under=55
 ```
 
 ## Структура
 
 - `bot.py` — Telegram-интерфейс и обработчики
 - `content.py` — услуги, цены и тексты
+- `menu_views.py` — тексты и клавиатуры меню (без Telegram-обновлений)
 - `slot_finder.py` — Telegram-сценарии поиска мастеров и свободного времени
+- `slot_views.py` — тексты и клавиатуры сценариев записи по слотам
 - `slot_logic.py` — чистая логика слотов: индексы услуг, фильтрация, форматирование
+- `booking_flow.py` — сбор контактов, проверки длительности, итоги записи и сводка админу
 - `dikidi_client.py` — чтение каталога и расписания DiKidi
 - `direct_booking.py` — создание и проверка записей в DiKidi
 - `booking_service.py` — общий безопасный процесс записи
