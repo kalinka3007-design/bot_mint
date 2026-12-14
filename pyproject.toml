@@ -24,13 +24,20 @@ disallow_untyped_defs = false
 # когда до них дойдут руки. Без этого `mypy .` красный с первого дня.
 exclude = ["tests"]
 
-# bot.py и slot_finder.py — легаси на 166 замечаний, почти все про Optional из
-# telegram (update.callback_query, context.user_data) и требуют не правки
-# аннотаций, а разбора потока данных. Гасим их точечно, чтобы новый модуль
-# нельзя было пропустить, просто забыв дописать имя в шаг CI.
+# bot.py и slot_finder.py — легаси, почти все замечания про Optional из telegram
+# (update.callback_query, context.user_data, Message | None) и требуют не правки
+# аннотаций, а разбора потока данных. Гасим не файл целиком, а только те коды,
+# которые там реально встречаются: опечатка в имени или неверный аргумент вызова
+# в этих файлах по-прежнему уронят CI. Коды: union-attr (обращение к None),
+# index (индексация Optional), arg-type, misc (bot.py, *screen["rows"]),
+# assignment (slot_finder.py:167, days_to: int = None).
 [[tool.mypy.overrides]]
-module = ["bot", "slot_finder"]
-ignore_errors = true
+module = ["bot"]
+disable_error_code = ["union-attr", "index", "arg-type", "misc"]
+
+[[tool.mypy.overrides]]
+module = ["slot_finder"]
+disable_error_code = ["union-attr", "index", "arg-type", "assignment"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
