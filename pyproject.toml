@@ -20,6 +20,17 @@ warn_unused_configs = true
 ignore_missing_imports = true
 check_untyped_defs = true
 disallow_untyped_defs = false
+# Тесты пока не типизированы (44 замечания); включаем в проверку отдельным шагом,
+# когда до них дойдут руки. Без этого `mypy .` красный с первого дня.
+exclude = ["tests"]
+
+# bot.py и slot_finder.py — легаси на 166 замечаний, почти все про Optional из
+# telegram (update.callback_query, context.user_data) и требуют не правки
+# аннотаций, а разбора потока данных. Гасим их точечно, чтобы новый модуль
+# нельзя было пропустить, просто забыв дописать имя в шаг CI.
+[[tool.mypy.overrides]]
+module = ["bot", "slot_finder"]
+ignore_errors = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

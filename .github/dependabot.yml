@@ -1,0 +1,32 @@
+version: 2
+
+updates:
+  # Python-зависимости: и рантайм, и dev-инструменты из requirements*.txt.
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      # pytest, ruff и mypy обновляются вместе: они не связаны с рантаймом
+      # и проверяются одним прогоном CI, нет смысла в пяти отдельных PR.
+      dev-tools:
+        patterns:
+          - "pytest*"
+          - "ruff"
+          - "mypy"
+
+  # package.json нужен только для @neon/config и @neon/env.
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+
+  # Версии actions в ci.yml (checkout, setup-python).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
