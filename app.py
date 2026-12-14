@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 from flask import Flask, jsonify, request
 
 import db
+import monitoring
 import website_stats
 from content import BOOKING, MASTERS
 from website_booking import (
@@ -29,6 +30,10 @@ from website_booking import (
     get_available_slots,
     submit_website_booking,
 )
+
+# Ошибки уровня ERROR уезжают в Sentry, если задан SENTRY_DSN. Без переменной
+# приложение работает как раньше: всё остаётся в логе Render.
+monitoring.init_sentry()
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
@@ -201,7 +206,10 @@ _RATE_LIMIT_LOCK = threading.Lock()
 _RATE_LIMIT_HITS: dict[str, list[float]] = {}
 
 # вид запроса: (сколько запросов, за сколько секунд)
-RATE_LIMITS = {"slots": (60, 300), "submit": (12, 300), "stats": (60, 300)}
+# submit — 5 отправок за 5 минут с одного IP. Живой клиент отправляет заявку
+# один раз; запас нужен только на повтор после ошибки валидации или ответа
+# «занято», поэтому 5 хватает и при общем адресе за NAT.
+RATE_LIMITS = {"slots": (60, 300), "submit": (5, 300), "stats": (60, 300)}
 
 
 def _allowed_origins() -> set[str]:

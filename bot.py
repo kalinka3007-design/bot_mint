@@ -560,7 +560,9 @@ async def universal_callback(update, context):
     except Exception as e:
         err_text = str(e)
         log.exception("Ошибка в callback %s", data)
-        if "message is not modified" in err_text:
+        # Telegram отвечает «Message is not modified» с большой буквы: без
+        # lower() админ получал уведомление на каждое повторное нажатие кнопки.
+        if "message is not modified" in err_text.lower():
             return
         if "Too Many Requests" in err_text or "retry after" in err_text.lower():
             return
