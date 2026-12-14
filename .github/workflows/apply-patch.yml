@@ -1,0 +1,33 @@
+name: Apply patch (временный)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Применить патч
+        run: git apply --verbose typing.patch
+
+      - name: Проверить, что применилось
+        run: |
+          grep -n "drop_pending_updates=False" bot.py
+          grep -n "PurchaseScreen" menu_views.py
+          grep -n "days_to: int | None" slot_finder.py
+          ls tests/test_client_ip.py tests/test_website_slots.py tests/test_website_stats.py tests/test_website_submit.py
+
+      - name: Закоммитить
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Типы и тесты: TypedDict, days_to, drop_pending_updates, тесты веб-пути"
+          git push origin HEAD:main
