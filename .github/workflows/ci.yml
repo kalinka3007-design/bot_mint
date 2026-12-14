@@ -34,7 +34,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install "ruff==0.6.9"
+          pip install "ruff==0.6.9" "pytest>=8,<9"
 
       - name: Линтер
         run: ruff check --output-format=github .
