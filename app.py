@@ -223,8 +223,22 @@ def _website_booking_origin_allowed() -> bool:
 
 
 def _client_ip() -> str:
-    forwarded = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-    return forwarded or (request.remote_addr or "unknown")
+    """Адрес клиента для лимитов.
+
+    Берём последний элемент X-Forwarded-For: всё, что пришло в начале
+    заголовка, клиент может прислать сам, а последний адрес дописывает наш
+    прокси (Render). С первым элементом лимиты обходились одним заголовком.
+    """
+    forwarded = [
+        part.strip()
+        for part in (request.headers.get("X-Forwarded-For") or "").split(",")
+        if part.strip()
+    ]
+
+    if forwarded:
+        return forwarded[-1]
+
+    return request.remote_addr or "unknown"
 
 
 def _rate_limited(bucket: str) -> bool:
