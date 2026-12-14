@@ -370,3 +370,159 @@ def test_update_record_presence_releases_after_five_minutes(monkeypatch):
     assert guard.update_record_presence(7, "record-1", present=False) == "released"
     assert len(calls) == 2
     assert all("INTERVAL '5 minutes'" in query for query in calls)
+
+
+def test_get_uncertain_lock_candidates_returns_aged_uncertain_locks(monkeypatch):
+    captured = {}
+
+    class FakeCursor:
+        def fetchall(self):
+            return [(3, "attempt-1", "master-1", date(2026, 12, 10), 600)]
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            captured["query"] = query
+            captured["params"] = params
+            return FakeCursor()
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    assert guard.get_uncertain_lock_candidates(min_age_minutes=10) == [
+        {
+            "lock_id": 3,
+            "attempt_id": "attempt-1",
+            "master_id": "master-1",
+            "booking_date": date(2026, 12, 10),
+            "start_minute": 600,
+        }
+    ]
+    assert "status = 'uncertain'" in captured["query"]
+    assert "make_interval(mins => %s)" in captured["query"]
+    assert captured["params"] == (10, 500)
+
+
+@pytest.mark.parametrize("min_age", [True, -1, "10", 1.5])
+def test_get_uncertain_lock_candidates_rejects_bad_age(monkeypatch, min_age):
+    monkeypatch.setattr(
+        guard,
+        "_connect",
+        lambda: (_ for _ in ()).throw(AssertionError("Neon не должен дёргаться")),
+    )
+
+    with pytest.raises(ValueError, match="возраст"):
+        guard.get_uncertain_lock_candidates(min_age_minutes=min_age)
+
+
+@pytest.mark.parametrize("limit", [True, 0, 5001, "10"])
+def test_get_uncertain_lock_candidates_rejects_bad_limit(monkeypatch, limit):
+    monkeypatch.setattr(
+        guard,
+        "_connect",
+        lambda: (_ for _ in ()).throw(AssertionError("Neon не должен дёргаться")),
+    )
+
+    with pytest.raises(ValueError, match="лимит"):
+        guard.get_uncertain_lock_candidates(limit=limit)
+
+
+def test_confirm_uncertain_lock_marks_lock_and_overnight_tail(monkeypatch):
+    calls = []
+
+    class FakeCursor:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            calls.append((query, params))
+            if "WHERE id = %s" in query:
+                return FakeCursor((3,))
+            return FakeCursor(None)
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    confirmed = guard.confirm_uncertain_lock(3, "attempt-1", "record-1", date(2026, 12, 10))
+
+    assert confirmed is True
+    assert len(calls) == 2
+    assert calls[0][1] == ("record-1", date(2026, 12, 10), 3)
+    assert "start_minute = 0" in calls[1][0]
+    assert "booking_date = %s::date + 1" in calls[1][0]
+    assert calls[1][1] == ("record-1", date(2026, 12, 10), "attempt-1", date(2026, 12, 10))
+
+
+def test_confirm_uncertain_lock_returns_false_when_already_resolved(monkeypatch):
+    class FakeCursor:
+        def fetchone(self):
+            return None
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            return FakeCursor()
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    assert guard.confirm_uncertain_lock(3, "attempt-1", "record-1", date(2026, 12, 10)) is False
+
+
+def test_confirm_uncertain_lock_rejects_empty_record(monkeypatch):
+    monkeypatch.setattr(
+        guard,
+        "_connect",
+        lambda: (_ for _ in ()).throw(AssertionError("Neon не должен дёргаться")),
+    )
+
+    with pytest.raises(ValueError, match="идентификатор"):
+        guard.confirm_uncertain_lock(3, "attempt-1", "  ", date(2026, 12, 10))
+
+
+def test_release_uncertain_locks_counts_removed_rows(monkeypatch):
+    captured = {}
+
+    class FakeCursor:
+        def fetchall(self):
+            return [(3,), (4,)]
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            captured["query"] = query
+            captured["params"] = params
+            return FakeCursor()
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    assert guard.release_uncertain_locks("attempt-1") == 2
+    assert captured["query"].lstrip().startswith("DELETE")
+    assert "status = 'uncertain'" in captured["query"]
+    assert captured["params"] == ("attempt-1",)

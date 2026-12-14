@@ -25,6 +25,7 @@ from booking_flow import parse_booking_contact_message
 from booking_service import (
     close_booking_client,
     reconcile_deleted_bookings,
+    reconcile_uncertain_locks,
     release_stale_booking_locks,
 )
 from content import BOOKING, MASTERS, chat_url
@@ -1070,6 +1071,22 @@ async def _reconcile_deleted_bookings_job(context: ContextTypes.DEFAULT_TYPE):
             log.warning("Проверка DiKidi: не удалось проверить блокировок %s", result["errors"])
     except Exception as exc:
         log.error("Ошибка фоновой проверки удалённых записей (%s)", type(exc).__name__)
+
+    try:
+        uncertain = await asyncio.to_thread(reconcile_uncertain_locks)
+        if uncertain.get("confirmed") or uncertain.get("released"):
+            log.info(
+                "Сверка неподтверждённых блокировок: подтверждено %s, снято %s",
+                uncertain["confirmed"],
+                uncertain["released"],
+            )
+        if uncertain.get("errors"):
+            log.warning(
+                "Сверка неподтверждённых блокировок: не проверено %s",
+                uncertain["errors"],
+            )
+    except Exception as exc:
+        log.error("Ошибка сверки неподтверждённых блокировок (%s)", type(exc).__name__)
 
     try:
         swept = await asyncio.to_thread(release_stale_booking_locks)

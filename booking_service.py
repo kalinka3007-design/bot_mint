@@ -1,25 +1,36 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from booking_guard import (
     SlotConflictError,
+    confirm_uncertain_lock,
     create_attempt,
     finish_attempt,
     get_reconciliation_candidates,
+    get_uncertain_lock_candidates,
     release_stale_locks,
+    release_uncertain_locks,
     update_record_presence,
 )
-from direct_booking import BookingRejectedError, book_one, create_direct_booking_client
+from direct_booking import (
+    BookingRejectedError,
+    _normalize_booking_time,
+    book_one,
+    create_direct_booking_client,
+)
 
 log = logging.getLogger(__name__)
 
 _client = None
 _client_lock = threading.Lock()
 _reconcile_lock = threading.Lock()
+_uncertain_reconcile_lock = threading.Lock()
 
 
 @dataclass
@@ -339,6 +350,174 @@ def reconcile_deleted_bookings() -> dict[str, int | bool]:
 
     finally:
         _reconcile_lock.release()
+
+
+def _env_minutes(name: str, default: int) -> int:
+    """Читает возраст блокировки из окружения, не падая на мусоре."""
+    raw = os.getenv(name, "").strip()
+
+    if not raw:
+        return default
+
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+
+    return value if value >= 0 else default
+
+
+def _minutes_of(value: Any) -> int | None:
+    """Переводит время из журнала DiKidi в минуты от полуночи."""
+    normalized = _normalize_booking_time(value)
+
+    if normalized is None:
+        return None
+
+    hour_text, minute_text = normalized.split(":")
+    return int(hour_text) * 60 + int(minute_text)
+
+
+def reconcile_uncertain_locks() -> dict[str, int | bool]:
+    """
+    Сверяет неподтверждённые блокировки с журналом DiKidi.
+
+    Найденная по мастеру, дате и времени запись подтверждает блокировку, а
+    прочитанный журнал без такой записи снимает её. Ошибки чтения ничего не
+    меняют: по TTL блокировка снимется позже.
+    """
+    if not _uncertain_reconcile_lock.acquire(blocking=False):
+        return {
+            "skipped": True,
+            "checked": 0,
+            "confirmed": 0,
+            "released": 0,
+            "errors": 0,
+        }
+
+    checked = 0
+    confirmed = 0
+    released = 0
+    errors = 0
+
+    try:
+        min_age = _env_minutes("BOOKING_UNCERTAIN_RECONCILE_MINUTES", 10)
+        candidates = get_uncertain_lock_candidates(min_age_minutes=min_age)
+
+        if not candidates:
+            return {
+                "skipped": False,
+                "checked": 0,
+                "confirmed": 0,
+                "released": 0,
+                "errors": 0,
+            }
+
+        by_attempt: dict[str, list[dict[str, Any]]] = {}
+        for item in candidates:
+            by_attempt.setdefault(str(item["attempt_id"]), []).append(item)
+
+        client = _get_client()
+        journals: dict[date, dict[tuple[str, int], str] | None] = {}
+
+        def journal_for(day: date) -> dict[tuple[str, int], str] | None:
+            """Читает журнал за дату один раз; None — проверять её нельзя."""
+            if day in journals:
+                return journals[day]
+
+            try:
+                records = client.appointments.get_records(str(day), str(day))
+                if not isinstance(records, list | tuple):
+                    raise RuntimeError("DiKidi returned an incomplete journal result")
+
+                index: dict[tuple[str, int], str] = {}
+                for record in records:
+                    record_id = getattr(record, "id", None)
+                    master_id = getattr(record, "master_id", None)
+                    start_minute = _minutes_of(getattr(record, "time_start", None))
+
+                    if record_id is None or not str(record_id).strip():
+                        raise RuntimeError("DiKidi returned a record without an ID")
+                    if master_id is None or start_minute is None:
+                        raise RuntimeError("DiKidi returned a record without time or master")
+
+                    index.setdefault((str(master_id), start_minute), str(record_id))
+            except Exception as exc:
+                log.warning(
+                    "Не удалось прочитать журнал DiKidi за %s (%s)",
+                    day,
+                    type(exc).__name__,
+                )
+                journals[day] = None
+            else:
+                journals[day] = index
+
+            return journals[day]
+
+        for attempt_id, locks in by_attempt.items():
+            checked += len(locks)
+
+            indexes = [journal_for(lock["booking_date"]) for lock in locks]
+
+            if any(index is None for index in indexes):
+                errors += len(locks)
+                continue
+
+            matched = False
+
+            for lock, index in zip(locks, indexes, strict=True):
+                assert index is not None
+                record_id = index.get((lock["master_id"], lock["start_minute"]))
+
+                if record_id is None:
+                    continue
+
+                matched = True
+
+                try:
+                    if confirm_uncertain_lock(
+                        lock["lock_id"],
+                        attempt_id,
+                        record_id,
+                        lock["booking_date"],
+                    ):
+                        confirmed += 1
+                except Exception as exc:
+                    log.warning(
+                        "Не удалось подтвердить блокировку по журналу (%s)",
+                        type(exc).__name__,
+                    )
+                    errors += 1
+
+            if matched:
+                continue
+
+            try:
+                released += release_uncertain_locks(attempt_id)
+            except Exception as exc:
+                log.warning(
+                    "Не удалось снять неподтверждённые блокировки (%s)",
+                    type(exc).__name__,
+                )
+                errors += 1
+
+        if confirmed or released:
+            log.info(
+                "Сверка журнала DiKidi: подтверждено блокировок %s, снято %s",
+                confirmed,
+                released,
+            )
+
+        return {
+            "skipped": False,
+            "checked": checked,
+            "confirmed": confirmed,
+            "released": released,
+            "errors": errors,
+        }
+
+    finally:
+        _uncertain_reconcile_lock.release()
 
 
 def execute_booking(

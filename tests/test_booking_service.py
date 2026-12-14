@@ -1,4 +1,7 @@
+from datetime import date
 from types import SimpleNamespace
+
+import pytest
 
 import booking_service as service
 from booking_guard import SlotConflictError
@@ -328,3 +331,198 @@ def test_reconcile_deleted_bookings_does_not_unlock_on_journal_error(monkeypatch
     assert result["released"] == 0
     assert result["errors"] == 1
     assert updates == []
+
+
+def uncertain_candidate(lock_id=1, master_id="master-1", day=date(2026, 12, 10), start=600):
+    return {
+        "lock_id": lock_id,
+        "attempt_id": "attempt-1",
+        "master_id": master_id,
+        "booking_date": day,
+        "start_minute": start,
+    }
+
+
+def test_reconcile_uncertain_locks_confirms_lock_found_in_journal(monkeypatch):
+    confirms = []
+    releases = []
+
+    class FakeAppointments:
+        def get_records(self, date_from, date_to):
+            assert date_from == date_to == "2026-12-10"
+            return [
+                SimpleNamespace(id="record-1", master_id="master-1", time_start="10:00"),
+                SimpleNamespace(id="record-2", master_id="master-2", time_start="10:00"),
+            ]
+
+    monkeypatch.setattr(
+        service,
+        "get_uncertain_lock_candidates",
+        lambda **kwargs: [uncertain_candidate()],
+    )
+    monkeypatch.setattr(
+        service,
+        "confirm_uncertain_lock",
+        lambda *args: confirms.append(args) or True,
+    )
+    monkeypatch.setattr(
+        service, "release_uncertain_locks", lambda attempt_id: releases.append(attempt_id) or 1
+    )
+    monkeypatch.setattr(
+        service,
+        "_get_client",
+        lambda: SimpleNamespace(appointments=FakeAppointments()),
+    )
+
+    result = service.reconcile_uncertain_locks()
+
+    assert result == {"skipped": False, "checked": 1, "confirmed": 1, "released": 0, "errors": 0}
+    assert confirms == [(1, "attempt-1", "record-1", date(2026, 12, 10))]
+    assert releases == []
+
+
+def test_reconcile_uncertain_locks_releases_lock_missing_from_journal(monkeypatch):
+    class FakeAppointments:
+        def get_records(self, date_from, date_to):
+            return []
+
+    monkeypatch.setattr(
+        service,
+        "get_uncertain_lock_candidates",
+        lambda **kwargs: [uncertain_candidate()],
+    )
+    monkeypatch.setattr(
+        service,
+        "confirm_uncertain_lock",
+        lambda *args: (_ for _ in ()).throw(AssertionError("Подтверждать нечего")),
+    )
+    monkeypatch.setattr(service, "release_uncertain_locks", lambda attempt_id: 2)
+    monkeypatch.setattr(
+        service,
+        "_get_client",
+        lambda: SimpleNamespace(appointments=FakeAppointments()),
+    )
+
+    result = service.reconcile_uncertain_locks()
+
+    assert result == {"skipped": False, "checked": 1, "confirmed": 0, "released": 2, "errors": 0}
+
+
+def test_reconcile_uncertain_locks_keeps_locks_on_journal_error(monkeypatch):
+    class FakeAppointments:
+        def get_records(self, date_from, date_to):
+            raise RuntimeError("API unavailable")
+
+    monkeypatch.setattr(
+        service,
+        "get_uncertain_lock_candidates",
+        lambda **kwargs: [uncertain_candidate(), uncertain_candidate(lock_id=2)],
+    )
+    monkeypatch.setattr(
+        service,
+        "confirm_uncertain_lock",
+        lambda *args: (_ for _ in ()).throw(AssertionError("Журнал недоступен")),
+    )
+    monkeypatch.setattr(
+        service,
+        "release_uncertain_locks",
+        lambda attempt_id: (_ for _ in ()).throw(AssertionError("Журнал недоступен")),
+    )
+    monkeypatch.setattr(
+        service,
+        "_get_client",
+        lambda: SimpleNamespace(appointments=FakeAppointments()),
+    )
+
+    result = service.reconcile_uncertain_locks()
+
+    assert result == {"skipped": False, "checked": 2, "confirmed": 0, "released": 0, "errors": 2}
+
+
+def test_reconcile_uncertain_locks_tolerates_record_without_time(monkeypatch):
+    class FakeAppointments:
+        def get_records(self, date_from, date_to):
+            return [SimpleNamespace(id="record-1", master_id="master-1", time_start=None)]
+
+    monkeypatch.setattr(
+        service,
+        "get_uncertain_lock_candidates",
+        lambda **kwargs: [uncertain_candidate()],
+    )
+    monkeypatch.setattr(service, "confirm_uncertain_lock", lambda *args: True)
+    monkeypatch.setattr(service, "release_uncertain_locks", lambda attempt_id: 1)
+    monkeypatch.setattr(
+        service,
+        "_get_client",
+        lambda: SimpleNamespace(appointments=FakeAppointments()),
+    )
+
+    result = service.reconcile_uncertain_locks()
+
+    assert result["confirmed"] == 0
+    assert result["released"] == 0
+    assert result["errors"] == 1
+
+
+def test_reconcile_uncertain_locks_reads_age_from_env(monkeypatch):
+    seen = {}
+
+    class FakeAppointments:
+        def get_records(self, date_from, date_to):
+            return []
+
+    def fake_candidates(**kwargs):
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setenv("BOOKING_UNCERTAIN_RECONCILE_MINUTES", "3")
+    monkeypatch.setattr(service, "get_uncertain_lock_candidates", fake_candidates)
+    monkeypatch.setattr(
+        service,
+        "_get_client",
+        lambda: SimpleNamespace(appointments=FakeAppointments()),
+    )
+
+    result = service.reconcile_uncertain_locks()
+
+    assert seen == {"min_age_minutes": 3}
+    assert result == {"skipped": False, "checked": 0, "confirmed": 0, "released": 0, "errors": 0}
+
+
+@pytest.mark.parametrize("raw", ["", "не число", "-5"])
+def test_reconcile_uncertain_locks_falls_back_to_default_age(monkeypatch, raw):
+    seen = {}
+
+    def fake_candidates(**kwargs):
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setenv("BOOKING_UNCERTAIN_RECONCILE_MINUTES", raw)
+    monkeypatch.setattr(service, "get_uncertain_lock_candidates", fake_candidates)
+    monkeypatch.setattr(
+        service,
+        "_get_client",
+        lambda: SimpleNamespace(appointments=SimpleNamespace(get_records=lambda a, b: [])),
+    )
+
+    service.reconcile_uncertain_locks()
+
+    assert seen == {"min_age_minutes": 10}
+
+
+def test_reconcile_uncertain_locks_skips_when_already_running(monkeypatch):
+    acquired = service._uncertain_reconcile_lock.acquire(blocking=False)
+    assert acquired is True
+
+    try:
+        monkeypatch.setattr(
+            service,
+            "get_uncertain_lock_candidates",
+            lambda **kwargs: (_ for _ in ()).throw(AssertionError("Второй проход не нужен")),
+        )
+
+        result = service.reconcile_uncertain_locks()
+    finally:
+        service._uncertain_reconcile_lock.release()
+
+    assert result == {"skipped": True, "checked": 0, "confirmed": 0, "released": 0, "errors": 0}

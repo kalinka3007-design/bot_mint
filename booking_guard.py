@@ -533,6 +533,120 @@ def get_reconciliation_candidates(limit: int = 500) -> list[dict[str, Any]]:
     ]
 
 
+def get_uncertain_lock_candidates(
+    min_age_minutes: int = 10,
+    limit: int = 500,
+) -> list[dict[str, Any]]:
+    """Возвращает блокировки, которые DiKidi не подтвердил и не опроверг."""
+    if (
+        not isinstance(min_age_minutes, int)
+        or isinstance(min_age_minutes, bool)
+        or min_age_minutes < 0
+    ):
+        raise ValueError("Некорректный возраст проверки блокировок")
+
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 5000:
+        raise ValueError("Некорректный лимит проверки блокировок")
+
+    init_db()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, attempt_id, master_id, booking_date, start_minute
+            FROM booking_slot_locks
+            WHERE status = 'uncertain'
+              AND booking_date >= CURRENT_DATE
+              AND created_at <= NOW() - make_interval(mins => %s)
+            ORDER BY booking_date, id
+            LIMIT %s
+            """,
+            (min_age_minutes, limit),
+        ).fetchall()
+
+    return [
+        {
+            "lock_id": int(row[0]),
+            "attempt_id": str(row[1]),
+            "master_id": str(row[2]),
+            "booking_date": row[3],
+            "start_minute": int(row[4]),
+        }
+        for row in rows
+    ]
+
+
+def confirm_uncertain_lock(
+    lock_id: int,
+    attempt_id: str,
+    record_id: str,
+    record_date: date,
+) -> bool:
+    """
+    Привязывает найденную в журнале запись к неподтверждённой блокировке.
+
+    Блокировка за полночь относится к той же брони, поэтому подтверждается
+    вместе с основной — так же, как это делает finish_attempt.
+    """
+    if not str(record_id).strip():
+        raise ValueError("Пустой идентификатор записи DiKidi")
+
+    init_db()
+
+    with _connect() as conn:
+        row = conn.execute(
+            """
+            UPDATE booking_slot_locks
+            SET status = 'confirmed',
+                record_id = %s,
+                record_date = %s,
+                missing_since = NULL
+            WHERE id = %s
+              AND status = 'uncertain'
+            RETURNING id
+            """,
+            (str(record_id), record_date, lock_id),
+        ).fetchone()
+
+        if row is None:
+            return False
+
+        conn.execute(
+            """
+            UPDATE booking_slot_locks
+            SET status = 'confirmed',
+                record_id = %s,
+                record_date = %s,
+                missing_since = NULL
+            WHERE attempt_id = %s
+              AND status = 'uncertain'
+              AND start_minute = 0
+              AND booking_date = %s::date + 1
+            """,
+            (str(record_id), record_date, attempt_id, record_date),
+        )
+
+    return True
+
+
+def release_uncertain_locks(attempt_id: str) -> int:
+    """Снимает блокировки заявки, которой в журнале DiKidi точно нет."""
+    init_db()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            DELETE FROM booking_slot_locks
+            WHERE attempt_id = %s
+              AND status = 'uncertain'
+            RETURNING id
+            """,
+            (attempt_id,),
+        ).fetchall()
+
+    return len(rows)
+
+
 def update_record_presence(
     lock_id: int,
     record_id: str,
