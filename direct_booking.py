@@ -456,6 +456,10 @@ class BookingResult:
     message: str
 
 
+class BookingRejectedError(RuntimeError):
+    """DiKidi отклонил запись до сохранения: в журнале её точно нет."""
+
+
 def _normalize_booking_date(value: str) -> str:
     value = str(value).strip()
 
@@ -889,25 +893,34 @@ def book_one(
     with client.lock:
         # Сначала выполняем только поиск. Если клиент уже есть,
         # его карточка будет использована без изменений.
-        resolved_client = _find_existing_client(
-            client,
-            client_phone,
-        )
+        # Ошибка на этом участке означает, что в DiKidi ничего не создано,
+        # поэтому блокировку слота можно снимать сразу.
+        try:
+            resolved_client = _find_existing_client(
+                client,
+                client_phone,
+            )
+        except Exception as exc:
+            raise BookingRejectedError(str(exc)) from exc
 
         # Уникальный ключ создаётся один раз на попытку.
         unique_key = secrets.token_hex(16)
 
-        reservation = client.appointments.reserve_time(
-            master_id=master_id,
-            service_ids=service_ids,
-            time_str=dikidi_time,
-            unique_key=unique_key,
-        )
+        try:
+            reservation = client.appointments.reserve_time(
+                master_id=master_id,
+                service_ids=service_ids,
+                time_str=dikidi_time,
+                unique_key=unique_key,
+            )
+        except Exception as exc:
+            # Самый частый отказ: время уже заняли.
+            raise BookingRejectedError("DiKidi не зарезервировал время.") from exc
 
         record_id = str(reservation.record_id)
 
         if not record_id or record_id.lower() == "none":
-            raise RuntimeError("Не удалось получить ID резервирования.")
+            raise BookingRejectedError("Не удалось получить ID резервирования.")
 
         # Новую карточку создаём только после успешного
         # резервирования времени, чтобы не оставлять лишних клиентов.
@@ -945,11 +958,11 @@ def book_one(
             ):
                 raise RuntimeError("Не удалось получить полные данные карточки клиента DiKidi.")
 
-        except Exception:
+        except Exception as exc:
             # save_appointment ещё не вызывался, поэтому удаление
             # затрагивает только резерв, а не запись клиента.
             _release_reservation(client, record_id)
-            raise
+            raise BookingRejectedError(str(exc)) from exc
 
         save_error = None
 

@@ -15,6 +15,9 @@ class FakeCursor:
     def fetchall(self):
         return self._rows
 
+    def fetchone(self):
+        return self._rows[0] if self._rows else ("ok",)
+
 
 class FakeConnection:
     def __init__(self, delete_rows=None):
@@ -179,3 +182,91 @@ def test_book_one_keeps_reservation_when_save_is_attempted(monkeypatch):
     )
 
     assert removed == []
+
+
+def test_book_one_rejects_without_saving_when_reservation_fails(monkeypatch):
+    saved = []
+
+    class FakeAppointments:
+        def reserve_time(self, **_kwargs):
+            raise RuntimeError("slot is busy")
+
+        def save_appointment(self, **kwargs):
+            saved.append(kwargs)
+            return {"error": 0}
+
+    client = SimpleNamespace(appointments=FakeAppointments(), clients=None, lock=RLock())
+    monkeypatch.setattr(booking, "_find_existing_client", lambda *_args: None)
+
+    with pytest.raises(booking.BookingRejectedError):
+        booking.book_one(
+            client,
+            master_id="master-1",
+            service_ids=["service-1"],
+            date="2026-12-10",
+            time_value="10:00",
+            client_name="Анна",
+            client_phone="+7 999 123-45-67",
+        )
+
+    assert saved == []
+
+
+def test_finish_attempt_releases_refused_lock(monkeypatch):
+    conn = FakeConnection()
+    _patch_db(monkeypatch, conn)
+
+    guard.finish_attempt(
+        "attempt-1",
+        "uncertain",
+        [
+            {
+                "master_id": "master-1",
+                "date": "2026-12-10",
+                "time": "10:00",
+                "success": False,
+                "rejected": True,
+                "record_id": None,
+            }
+        ],
+    )
+
+    assert any(
+        "DELETE FROM booking_slot_locks" in query and "attempt_id = %s" in query
+        for query, _params in conn.queries
+    )
+
+
+def test_execute_registered_booking_marks_refusal_as_rejected(monkeypatch):
+    import booking_service as service
+
+    captured = {}
+
+    def fake_finish(attempt_id, status, results):
+        captured["status"] = status
+        captured["results"] = results
+
+    def boom(*_args, **_kwargs):
+        raise booking.BookingRejectedError("DiKidi не зарезервировал время.")
+
+    monkeypatch.setattr(service, "_get_client", lambda: SimpleNamespace())
+    monkeypatch.setattr(service, "book_one", boom)
+    monkeypatch.setattr(service, "finish_attempt", fake_finish)
+
+    operation = service.execute_registered_booking(
+        attempt_id="attempt-1",
+        bookings=[
+            {
+                "master_id": "master-1",
+                "service_ids": ["service-1"],
+                "date": "2026-12-10",
+                "time": "10:00",
+            }
+        ],
+        client_name="Анна",
+        client_phone="+7 999 123-45-67",
+    )
+
+    assert operation.items[0].rejected is True
+    assert captured["results"][0]["rejected"] is True
+    assert operation.final_status == "uncertain"

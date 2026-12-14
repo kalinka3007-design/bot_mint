@@ -473,6 +473,38 @@ def finish_attempt(
             )
 
 
+        # Отказ DiKidi до сохранения означает, что записи в журнале
+        # точно нет. Блокировка снимается сразу, а не по TTL, иначе
+        # свободный слот остаётся скрытым от клиентов часами.
+        for item in results:
+            if item.get("success") or not item.get("rejected"):
+                continue
+
+            booking_day = date.fromisoformat(str(item["date"]))
+            booking_time = datetime.strptime(str(item["time"])[:5], "%H:%M").time()
+            start_minute = booking_time.hour * 60 + booking_time.minute
+
+            conn.execute(
+                """
+                DELETE FROM booking_slot_locks
+                WHERE attempt_id = %s
+                  AND master_id = %s
+                  AND (
+                      (booking_date = %s AND start_minute = %s)
+                      OR (booking_date = %s + 1 AND start_minute = 0)
+                  )
+                  AND status IN ('processing', 'uncertain')
+                """,
+                (
+                    attempt_id,
+                    str(item["master_id"]),
+                    booking_day,
+                    start_minute,
+                    booking_day,
+                ),
+            )
+
+
 def get_reconciliation_candidates(limit: int = 500) -> list[dict[str, Any]]:
     """Возвращает подтверждённые блокировки с известным ID записи DiKidi."""
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 5000:
@@ -584,8 +616,8 @@ def release_stale_locks() -> dict[str, int]:
     processing — бронь зависла в работе (например, процесс упал);
     uncertain — запись не подтвердилась журналом DiKidi.
     """
-    processing_ttl = _env_int("BOOKING_PROCESSING_TTL_MINUTES", 30)
-    uncertain_ttl = _env_int("BOOKING_LOCK_TTL_MINUTES", 120)
+    processing_ttl = _env_int("BOOKING_PROCESSING_TTL_MINUTES", 15)
+    uncertain_ttl = _env_int("BOOKING_LOCK_TTL_MINUTES", 20)
 
     init_db()
 

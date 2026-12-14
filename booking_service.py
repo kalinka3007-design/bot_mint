@@ -13,7 +13,7 @@ from booking_guard import (
     release_stale_locks,
     update_record_presence,
 )
-from direct_booking import book_one, create_direct_booking_client
+from direct_booking import BookingRejectedError, book_one, create_direct_booking_client
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +41,7 @@ class BookingItemResult:
     success: bool
     result: Any | None = None
     error_type: str | None = None
+    rejected: bool = False
 
 
 @dataclass
@@ -186,6 +187,22 @@ def execute_registered_booking(
                     result=result,
                 )
             )
+        except (BookingRejectedError, ValueError) as exc:
+            # DiKidi отказал до сохранения: записи в журнале нет,
+            # поэтому блокировку нужно снять сразу, а не ждать TTL.
+            log.warning(
+                "DiKidi отклонил запись для мастера %s (%s)",
+                booking.get("master_name", "unknown"),
+                type(exc).__name__,
+            )
+            operation.items.append(
+                BookingItemResult(
+                    booking=booking,
+                    success=False,
+                    error_type=type(exc).__name__,
+                    rejected=True,
+                )
+            )
         except Exception as exc:
             log.warning(
                 "Direct booking failed for master %s (%s)",
@@ -222,6 +239,7 @@ def execute_registered_booking(
                 "date": str(booking["date"]),
                 "time": str(booking["time"]),
                 "success": item.success,
+                "rejected": item.rejected,
                 "record_id": (str(record_id) if record_id is not None else None),
             }
         )
