@@ -13,7 +13,7 @@ jobs:
   checks:
     name: Тесты и линтер
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     env:
       # Заглушки: тесты работают на моках и к внешним сервисам не ходят.
@@ -33,7 +33,20 @@ jobs:
       - name: Установка зависимостей
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt
+          # Рантайм ставим из lock-файла: версии и хеши зафиксированы,
+          # сборка не поедет от того, что на PyPI вышла новая версия.
+          pip install -r requirements.lock
+          pip install -r requirements-dev.txt
+
+      # Ловит расхождение: добавили зависимость в requirements.txt
+      # и забыли пересобрать lock.
+      - name: Свежесть lock-файла
+        run: |
+          pip install --quiet "uv==0.13.9"
+          mkdir -p "$RUNNER_TEMP/lock"
+          cp requirements.txt "$RUNNER_TEMP/lock/"
+          ( cd "$RUNNER_TEMP/lock" && uv pip compile requirements.txt --generate-hashes --python-version 3.13 -o requirements.lock >/dev/null )
+          diff -u requirements.lock "$RUNNER_TEMP/lock/requirements.lock"
 
       - name: Линтер
         run: ruff check --output-format=github .
@@ -49,5 +62,5 @@ jobs:
         run: mypy .
 
       - name: Тесты и покрытие
-        # Гейт поднят с 65: фактическое покрытие 76, держим запас в 5 пунктов.
-        run: pytest --cov --cov-report=term-missing --cov-fail-under=71
+        # Гейт поднят с 65: фактическое покрытие 77, держим запас в 5 пунктов.
+        run: pytest --cov --cov-report=term-missing --cov-fail-under=72
