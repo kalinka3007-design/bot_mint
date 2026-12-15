@@ -19,6 +19,7 @@ from telegram.ext import (
     filters,
 )
 
+import admin_notify
 import menu_views
 import slot_views
 import stats_store
@@ -86,6 +87,7 @@ _EPHEMERAL_KEYS = (
     "client_phone",
     "pending_booking_kind",
     "pending_booking_attempt_id",
+    "admin_reply_to",
 )
 
 
@@ -155,12 +157,20 @@ async def send_daily_report(context: ContextTypes.DEFAULT_TYPE):
         log.info("Отчёт пустой — не отправляем")
         stats_store.reset()
         return
-    try:
-        await context.bot.send_message(chat_id=ADMIN_ID, text=build_report())
-        log.info("Ежедневный отчёт отправлен")
-        stats_store.reset()
-    except Exception:
-        log.exception("Ошибка отправки отчёта")
+    result = await admin_notify.send_admin(
+        context.bot,
+        build_report(),
+        chat_id=ADMIN_ID,
+        kind=admin_notify.KIND_SYSTEM,
+        buttons=False,
+    )
+
+    if not result:
+        log.error("Ежедневный отчёт не отправлен")
+        return
+
+    log.info("Ежедневный отчёт отправлен")
+    stats_store.reset()
 
 
 async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -184,10 +194,13 @@ async def _healthcheck_job(context: ContextTypes.DEFAULT_TYPE):
         _last_healthcheck_ok = ok
         if ADMIN_ID:
             msg = "✅ DiKidi API снова доступен" if ok else "⚠️ DiKidi API не отвечает"
-            try:
-                await context.bot.send_message(chat_id=ADMIN_ID, text=msg)
-            except Exception:
-                log.exception("Не удалось отправить healthcheck-уведомление")
+            await admin_notify.send_admin(
+                context.bot,
+                msg,
+                chat_id=ADMIN_ID,
+                kind=admin_notify.KIND_SYSTEM,
+                buttons=False,
+            )
 
 
 # ==============================================
@@ -294,6 +307,18 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE, v
 # ==============================================
 
 
+def _admin_notification_text(header: str, username: str, user_id, extra: str = "") -> str:
+    """Собирает текст уведомления: без лишних пустых строк, когда нет extra."""
+    lines = [header, "", f"👤 Клиент: {username}", f"🆔 ID: {user_id}"]
+
+    if extra:
+        lines.extend(["", extra])
+
+    lines.extend(["", admin_notify.reply_hint(user_id)])
+
+    return "\n".join(lines)
+
+
 async def notify_admin(update, context, tag="", extra=""):
     if not ADMIN_ID:
         return False
@@ -302,23 +327,21 @@ async def notify_admin(update, context, tag="", extra=""):
         return False
     username = f"@{user.username}" if user.username else user.first_name or "без имени"
     header = f"🔔 {tag}" if tag else "🔔 Новое сообщение"
-    try:
-        await context.bot.send_message(
-            chat_id=ADMIN_ID,
-            text=(
-                f"{header}\n\n"
-                f"👤 Клиент: {username}\n"
-                f"🆔 ID: {user.id}\n"
-                f"{extra}\n\n"
-                f"➡️ Ответить: /reply {user.id} [текст]"
-            ),
-        )
-        stats_store.bump("admin_requests_other")
-        stats_store.save()
-        return True
-    except Exception:
-        log.exception("Ошибка отправки уведомления админу")
+
+    result = await admin_notify.send_admin(
+        context.bot,
+        _admin_notification_text(header, username, user.id, extra),
+        chat_id=ADMIN_ID,
+        client_id=user.id,
+        kind=admin_notify.KIND_QUESTION,
+    )
+
+    if not result:
         return False
+
+    stats_store.bump("admin_requests_other")
+    stats_store.save()
+    return True
 
 
 async def notify_admin_button(update, context, tag, extra="", kind="other"):
@@ -329,24 +352,23 @@ async def notify_admin_button(update, context, tag, extra="", kind="other"):
     if not user:
         return
     username = f"@{user.username}" if user.username else user.first_name or "без имени"
-    try:
-        await context.bot.send_message(
-            chat_id=ADMIN_ID,
-            text=(
-                f"🔔 {tag}\n\n"
-                f"👤 Клиент: {username}\n"
-                f"🆔 ID: {user.id}\n"
-                f"{extra}\n\n"
-                f"➡️ Ответить: /reply {user.id} [текст]"
-            ),
-        )
-        if kind == "booking":
-            stats_store.bump("admin_requests_booking")
-        else:
-            stats_store.bump("admin_requests_other")
-        stats_store.save()
-    except Exception:
-        log.exception("Ошибка отправки уведомления админу")
+
+    result = await admin_notify.send_admin(
+        context.bot,
+        _admin_notification_text(f"🔔 {tag}", username, user.id, extra),
+        chat_id=ADMIN_ID,
+        client_id=user.id,
+        kind=(admin_notify.KIND_SUBSCRIPTION if kind == "booking" else admin_notify.KIND_QUESTION),
+    )
+
+    if not result:
+        return
+
+    if kind == "booking":
+        stats_store.bump("admin_requests_booking")
+    else:
+        stats_store.bump("admin_requests_other")
+    stats_store.save()
 
 
 async def reply_to_user(update, context):
@@ -454,6 +476,14 @@ async def universal_callback(update, context):
         log.warning("answer failed: %s", e)
 
     try:
+        if data.startswith(f"{admin_notify.CALLBACK_REPLY}:"):
+            await admin_reply_callback(update, context)
+            return
+
+        if data == admin_notify.CALLBACK_DONE:
+            await admin_done_callback(update, context)
+            return
+
         if data == "main:menu":
             for key in _EPHEMERAL_KEYS:
                 context.user_data.pop(key, None)
@@ -567,13 +597,13 @@ async def universal_callback(update, context):
         if "Too Many Requests" in err_text or "retry after" in err_text.lower():
             return
         if ADMIN_ID:
-            try:
-                await context.bot.send_message(
-                    chat_id=ADMIN_ID,
-                    text=f"⚠️ Ошибка обработки callback\n\n🔘 {data}\n❌ {err_text}",
-                )
-            except Exception:
-                pass
+            await admin_notify.send_admin(
+                context.bot,
+                f"⚠️ Ошибка обработки callback\n\n🔘 {data}\n❌ {err_text}",
+                chat_id=ADMIN_ID,
+                kind=admin_notify.KIND_SYSTEM,
+                buttons=False,
+            )
 
 
 # ==============================================
@@ -912,6 +942,85 @@ async def show_ask(update, context):
 
 
 # ==============================================
+# ОТВЕТЫ АДМИНИСТРАТОРА
+# ==============================================
+
+
+async def admin_reply_callback(update, context):
+    """Кнопка «💬 Ответить клиенту»: следующий текст админа уйдёт клиенту."""
+    query = update.callback_query
+
+    try:
+        client_id = int(query.data.rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        log.warning("Некорректный callback ответа админу: %s", query.data)
+        return
+
+    context.user_data["admin_reply_to"] = client_id
+    await context.bot.send_message(
+        chat_id=ADMIN_ID,
+        text=f"✍️ Напишите ответ — он уйдёт клиенту {client_id}.\nОтмена: /cancel",
+    )
+
+
+async def admin_done_callback(update, context):
+    """Кнопка «✅ Обработано»: убирает кнопки и помечает уведомление."""
+    query = update.callback_query
+    text = (getattr(query.message, "text", None) or "").rstrip()
+
+    if "✅ Обработано" not in text:
+        text = f"{text}\n\n✅ Обработано"
+
+    try:
+        await query.edit_message_text(text)
+    except Exception as exc:
+        log.warning("Не удалось отметить уведомление обработанным (%s)", type(exc).__name__)
+
+
+async def _handle_admin_text(update, context) -> bool:
+    """Текст от администратора: ответ клиенту. True — сообщение обработано здесь.
+
+    Свайп-ответ на уведомление уходит клиенту из этого уведомления; режим,
+    включённый кнопкой «Ответить клиенту», ждёт обычного сообщения.
+    """
+    if not ADMIN_ID or getattr(update.effective_user, "id", None) != ADMIN_ID:
+        return False
+
+    text = (update.message.text or "").strip()
+    if not text:
+        return True
+
+    reply_to = getattr(update.message, "reply_to_message", None)
+
+    if reply_to is not None:
+        client_id = admin_notify.client_for_message(getattr(reply_to, "message_id", None))
+        if client_id is None:
+            await update.message.reply_text(
+                "К этому сообщению ответить клиенту нельзя — оно служебное. "
+                "Ответьте на уведомление о клиенте или используйте "
+                "/reply <id> <текст>."
+            )
+            return True
+    else:
+        client_id = context.user_data.pop("admin_reply_to", None)
+        if client_id is None:
+            await update.message.reply_text(
+                "Не понял, кому переслать. Ответьте на уведомление о клиенте "
+                "или нажмите «💬 Ответить клиенту» под ним."
+            )
+            return True
+
+    try:
+        await context.bot.send_message(chat_id=client_id, text=f"Администратор: {text}")
+    except Exception as exc:
+        await update.message.reply_text(f"❌ Не удалось отправить: {exc}")
+        return True
+
+    await update.message.reply_text(f"✅ Отправлено клиенту {client_id}.")
+    return True
+
+
+# ==============================================
 # ОБРАБОТКА ТЕКСТА
 # ==============================================
 
@@ -976,6 +1085,9 @@ async def _collect_contacts(update, context, awaiting: str) -> bool:
 async def handle_message(update, context):
     user_text = update.message.text or ""
     if not user_text.strip():
+        return
+
+    if await _handle_admin_text(update, context):
         return
 
     awaiting = context.user_data.get("awaiting")
@@ -1043,18 +1155,17 @@ async def _reconcile_deleted_bookings_job(context: ContextTypes.DEFAULT_TYPE):
     if not ADMIN_ID:
         return
 
-    try:
-        await context.bot.send_message(
-            chat_id=ADMIN_ID,
-            text=(
-                f"⚠️ Снято зависших блокировок времени: {swept['released']}.\n\n"
-                "Эти записи не подтвердились за отведённое время, и время "
-                "снова доступно для записи. Проверьте журнал DiKidi: если "
-                "запись всё-таки создалась, её нужно поправить вручную."
-            ),
-        )
-    except Exception:
-        log.exception("Не удалось отправить уведомление о снятии блокировок")
+    await admin_notify.send_admin(
+        context.bot,
+        (
+            f"⚠️ Снято зависших блокировок времени: {swept['released']}.\n\n"
+            "Эти записи не подтвердились за отведённое время, и время "
+            "снова доступно для записи. Проверьте журнал DiKidi: если "
+            "запись всё-таки создалась, её нужно поправить вручную."
+        ),
+        chat_id=ADMIN_ID,
+        kind=admin_notify.KIND_SYSTEM,
+    )
 
 
 async def _on_shutdown(application):

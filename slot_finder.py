@@ -11,6 +11,7 @@ from itertools import combinations
 from telegram import InlineKeyboardButton, Update
 from telegram.ext import ContextTypes
 
+import admin_notify
 import slot_views
 import stats_store
 from booking_flow import (
@@ -1152,23 +1153,25 @@ async def _notify_admin_about_booking(
     user,
     operation,
 ):
-    try:
-        username = (
-            f"@{user.username}" if user.username else (user.full_name or "Неизвестный клиент")
-        )
-        await context.bot.send_message(
-            chat_id=admin_id,
-            text=admin_summary(
-                attempt_id=attempt_id,
-                name=name,
-                phone=phone,
-                username=username,
-                user_id=user.id,
-                operation=operation,
-            ),
-        )
-    except Exception:
-        log.exception("Не удалось отправить админу результат прямой записи")
+    username = f"@{user.username}" if user.username else (user.full_name or "Неизвестный клиент")
+
+    result = await admin_notify.send_admin(
+        context.bot,
+        admin_summary(
+            attempt_id=attempt_id,
+            name=name,
+            phone=phone,
+            username=username,
+            user_id=user.id,
+            operation=operation,
+        ),
+        chat_id=admin_id,
+        client_id=getattr(user, "id", None),
+        kind=admin_notify.KIND_BOOKING,
+    )
+
+    if not result:
+        log.error("Результат прямой записи не доставлен администратору")
 
 
 async def slot_4h_book(update: Update, context: ContextTypes.DEFAULT_TYPE):

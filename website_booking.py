@@ -17,8 +17,7 @@ from itertools import combinations
 from typing import Any
 from zoneinfo import ZoneInfo
 
-import httpx
-
+import admin_notify
 from booking_guard import get_active_locks
 from content import BOOKING
 from dikidi_client import DikidiClient
@@ -630,14 +629,6 @@ def _notify_website_booking_admin(
     requires_review: bool = False,
 ) -> None:
     """Отправляет администратору уведомление о записи с сайта."""
-
-    token = os.getenv("TELEGRAM_TOKEN", "").strip()
-    admin_chat_id = os.getenv("ADMIN_CHAT_ID", "").strip()
-
-    if not token or not admin_chat_id:
-        log.error("Уведомление с сайта не отправлено: отсутствуют настройки Telegram.")
-        return
-
     if requires_review:
         lines = [
             "⚠️ ЗАЯВКА С САЙТА — ТРЕБУЕТ ПРОВЕРКИ В DIKIDI",
@@ -680,26 +671,19 @@ def _notify_website_booking_admin(
             ]
         )
 
-    try:
-        response = httpx.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": admin_chat_id, "text": "\n".join(lines).strip()},
-            timeout=8.0,
-        )
-        response.raise_for_status()
+    # У клиента сайта нет Telegram ID: ответить из уведомления некому,
+    # поэтому кнопка «Ответить» здесь не появится — только «Обработано»
+    # и переход в журнал DiKidi.
+    result = admin_notify.send_admin_sync(
+        "\n".join(lines).strip(),
+        kind=admin_notify.KIND_SITE,
+    )
 
-        if not response.json().get("ok"):
-            raise RuntimeError("Telegram API не подтвердил отправку")
+    if not result:
+        log.warning("Уведомление о записи с сайта не доставлено администратору")
+        return
 
-        log.info("Уведомление о записи с сайта отправлено администратору")
-
-    except Exception as exc:
-        # Текст httpx-ошибки содержит URL с токеном бота, поэтому
-        # логируем только тип исключения.
-        log.warning(
-            "Не удалось отправить уведомление о записи с сайта (%s)",
-            type(exc).__name__,
-        )
+    log.info("Уведомление о записи с сайта отправлено администратору")
 
 
 def submit_website_booking(

@@ -8,6 +8,7 @@ import pytest
 
 os.environ.setdefault("TELEGRAM_TOKEN", "000000000:test-token")
 
+import admin_notify
 import bot
 
 
@@ -19,10 +20,12 @@ class FakeUser:
 
 
 class FakeMessage:
-    def __init__(self, text=""):
+    def __init__(self, text="", message_id=500):
         self.text = text
+        self.message_id = message_id
         self.replies = []
         self.chat_id = 555
+        self.reply_to_message = None
 
     async def reply_text(self, text, reply_markup=None, **kwargs):
         self.replies.append({"text": text, "markup": reply_markup})
@@ -130,7 +133,8 @@ def test_notify_buttons_reach_admin(monkeypatch):
 
     assert context.bot.sent[-1]["chat_id"] == 42
     assert "💳 ОПЛАТА" in context.bot.sent[-1]["text"]
-    assert "Ответить: /reply 1" in context.bot.sent[-1]["text"]
+    assert "/reply 1 <текст>" in context.bot.sent[-1]["text"]
+    assert "текст уйдёт клиенту" in context.bot.sent[-1]["text"]
     assert bot.stats["admin_requests_other"] == 1
 
 
@@ -660,3 +664,152 @@ def test_error_handler_logs(monkeypatch, caplog):
         run(handler(None, context))
 
     assert "Необработанная ошибка при обработке обновления" in caplog.text
+
+
+# ---------------------------------------------------------------- ответы админу
+
+
+def test_reply_button_turns_on_reply_mode(monkeypatch):
+    monkeypatch.setattr(bot, "ADMIN_ID", 42)
+    update = FakeUpdate("admin:reply:777", user_id=42)
+    context = FakeContext()
+
+    run(bot.universal_callback(update, context))
+
+    assert context.user_data["admin_reply_to"] == 777
+    assert "777" in context.bot.sent[-1]["text"]
+
+
+def test_reply_button_with_broken_callback_is_ignored(monkeypatch):
+    monkeypatch.setattr(bot, "ADMIN_ID", 42)
+    update = FakeUpdate("admin:reply:не-число", user_id=42)
+    context = FakeContext()
+
+    run(bot.universal_callback(update, context))
+
+    assert "admin_reply_to" not in context.user_data
+
+
+def test_done_button_marks_notification(monkeypatch):
+    monkeypatch.setattr(bot, "ADMIN_ID", 42)
+    update = FakeUpdate("admin:done", user_id=42)
+    update.callback_query.message.text = "🔔 Новое сообщение\n\n👤 Клиент: @user"
+
+    run(bot.universal_callback(update, FakeContext()))
+
+    edited = update.callback_query.edits[-1]["text"]
+    assert edited.endswith("✅ Обработано")
+    assert edited.count("✅ Обработано") == 1
+
+
+def test_swipe_reply_reaches_client(monkeypatch):
+    monkeypatch.setattr(bot, "ADMIN_ID", 42)
+    admin_notify.forget_links()
+    admin_notify.remember_link(555, 777)
+
+    update = FakeUpdate(user_id=42, text="Здравствуйте! Ждём вас в 15:00.")
+    update.message.reply_to_message = FakeMessage(message_id=555)
+    context = FakeContext()
+
+    run(bot.handle_message(update, context))
+
+    assert context.bot.sent[-1] == {
+        "chat_id": 777,
+        "text": "Администратор: Здравствуйте! Ждём вас в 15:00.",
+    }
+    assert "Отправлено клиенту 777" in update.message.replies[-1]["text"]
+
+
+def test_swipe_reply_to_service_message_is_refused(monkeypatch):
+    monkeypatch.setattr(bot, "ADMIN_ID", 42)
+    admin_notify.forget_links()
+
+    update = FakeUpdate(user_id=42, text="ага")
+    update.message.reply_to_message = FakeMessage(message_id=1)
+    context = FakeContext()
+
+    run(bot.handle_message(update, context))
+
+    assert context.bot.sent == []
+    assert "служебное" in update.message.replies[-1]["text"]
+
+
+def test_reply_mode_sends_next_message(monkeypatch):
+    monkeypatch.setattr(bot, "ADMIN_ID", 42)
+    update = FakeUpdate(user_id=42, text="Ваша запись подтверждена")
+    context = FakeContext(user_data={"admin_reply_to": 888})
+
+    run(bot.handle_message(update, context))
+
+    assert context.bot.sent[-1]["chat_id"] == 888
+    assert "admin_reply_to" not in context.user_data
+
+
+def test_admin_text_without_target_does_not_notify_admin(monkeypatch):
+    monkeypatch.setattr(bot, "ADMIN_ID", 42)
+    notifications = []
+
+    async def fake_notify(update, context, tag="", extra=""):
+        notifications.append(tag)
+        return True
+
+    monkeypatch.setattr(bot, "notify_admin", fake_notify)
+    update = FakeUpdate(user_id=42, text="просто текст")
+    context = FakeContext()
+
+    run(bot.handle_message(update, context))
+
+    assert notifications == []
+    assert "кому переслать" in update.message.replies[-1]["text"]
+
+
+def test_client_text_still_notifies_admin(monkeypatch):
+    monkeypatch.setattr(bot, "ADMIN_ID", 42)
+    notifications = []
+
+    async def fake_notify(update, context, tag="", extra=""):
+        notifications.append(extra)
+        return True
+
+    monkeypatch.setattr(bot, "notify_admin", fake_notify)
+    monkeypatch.setattr(bot.menu_views, "text_intent", lambda text: None)
+    update = FakeUpdate(user_id=7, text="А сколько стоит лазер?")
+    context = FakeContext()
+
+    run(bot.handle_message(update, context))
+
+    assert notifications == ["💬 Сообщение: А сколько стоит лазер?"]
+    assert "admin_reply_to" not in context.user_data
+
+
+def test_booking_notification_links_client(monkeypatch):
+    import slot_finder
+
+    captured = {}
+
+    async def fake_send(bot_instance, text, **kwargs):
+        captured["text"] = text
+        captured.update(kwargs)
+        return admin_notify.SendResult(ok=True, message_id=1)
+
+    monkeypatch.setattr(slot_finder.admin_notify, "send_admin", fake_send)
+    monkeypatch.setattr(slot_finder, "admin_summary", lambda **kwargs: "сводка")
+
+    user = FakeUser(user_id=77, username="anna")
+    user.full_name = "Анна"
+
+    run(
+        slot_finder._notify_admin_about_booking(
+            FakeContext(),
+            admin_id=42,
+            attempt_id="attempt-1",
+            name="Анна",
+            phone="+79991234567",
+            user=user,
+            operation=None,
+        )
+    )
+
+    assert captured["text"] == "сводка"
+    assert captured["client_id"] == 77
+    assert captured["kind"] == admin_notify.KIND_BOOKING
