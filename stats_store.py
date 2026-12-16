@@ -33,6 +33,7 @@ SAVE_INTERVAL_SECONDS = float(os.getenv("STATS_SAVE_INTERVAL_SECONDS", "15"))
 _STATS_LOCK = threading.RLock()
 _SAVE_LOCK = threading.Lock()
 _FLUSHER_LOCK = threading.Lock()
+_FLUSH_EVENT = threading.Event()
 _dirty = False
 _last_saved_at = 0.0
 _flusher_started = False
@@ -219,20 +220,22 @@ def flush(force: bool = False) -> bool:
 
 
 def save() -> None:
-    """Отмечает статистику изменённой и пишет её не чаще SAVE_INTERVAL_SECONDS.
+    """Отмечает статистику изменённой; запись в базу уходит в фоновый поток.
 
-    Между записями изменения копятся в памяти: их сбрасывает следующий save()
-    после интервала, фоновый поток раз в интервал или выход из процесса.
+    В event loop бота только ставим флаг и будим поток-сбрасыватель: сетевой
+    запрос в Neon (сотни миллисекунд, а после сна базы — больше) не должен
+    задерживать ответ пользователю. Запись происходит не чаще
+    SAVE_INTERVAL_SECONDS и не позже следующего тика потока.
     """
     global _dirty
 
     with _STATS_LOCK:
         _dirty = True
 
-    if time.monotonic() - _last_saved_at >= SAVE_INTERVAL_SECONDS:
-        flush()
-
     _ensure_flusher()
+
+    if time.monotonic() - _last_saved_at >= SAVE_INTERVAL_SECONDS:
+        _FLUSH_EVENT.set()
 
 
 def _ensure_flusher() -> None:
@@ -253,7 +256,10 @@ def _ensure_flusher() -> None:
 
 def _flusher_loop() -> None:
     while True:
-        time.sleep(SAVE_INTERVAL_SECONDS)
+        # Просыпаемся по таймеру (страховка от потери сигнала) или сразу, когда
+        # save() разрешил запись после интервала.
+        _FLUSH_EVENT.wait(SAVE_INTERVAL_SECONDS)
+        _FLUSH_EVENT.clear()
         try:
             flush()
         except Exception:

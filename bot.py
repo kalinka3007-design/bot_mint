@@ -3,6 +3,7 @@ import asyncio
 import datetime
 import logging
 import os
+import time
 
 from dotenv import load_dotenv
 
@@ -1182,6 +1183,113 @@ async def _on_shutdown(application):
         log.exception("Ошибка при закрытии общего клиента бронирования")
 
 
+# ==============================================
+# ТАЙМИНГ И СТАРТОВАЯ ОЧИСТКА ОБНОВЛЕНИЙ
+# ==============================================
+
+# Обновления, накопленные за простой дольше этого времени, на старте пропускаются.
+STALE_UPDATE_SECONDS = float(os.getenv("STALE_UPDATE_SECONDS", "120"))
+_DRAIN_MAX_BATCHES = 50
+
+
+def _update_kind(update) -> str:
+    if getattr(update, "callback_query", None) is not None:
+        return "callback_query"
+    if getattr(update, "message", None) is not None:
+        return "message"
+    return type(update).__name__
+
+
+async def _timed_process_update(process_update, update) -> None:
+    update_id = getattr(update, "update_id", "?")
+    kind = _update_kind(update)
+    started = time.monotonic()
+    log.info("Обновление %s (%s): начало обработки", update_id, kind)
+    try:
+        await process_update(update)
+    finally:
+        log.info(
+            "Обновление %s (%s): обработано за %.2f с",
+            update_id,
+            kind,
+            time.monotonic() - started,
+        )
+
+
+class TimedApplication(Application):
+    """Application, которая пишет в лог длительность обработки каждого обновления."""
+
+    async def process_update(self, update) -> None:
+        await _timed_process_update(super().process_update, update)
+
+
+def _update_timestamp(update):
+    """Когда обновление пришло в Telegram (по возможности точно)."""
+    if getattr(update, "message", None) is not None:
+        when = getattr(update.message, "date", None)
+    else:
+        query = getattr(update, "callback_query", None)
+        message = getattr(query, "message", None) if query is not None else None
+        # У нажатия кнопки своей даты нет: берём время последнего изменения
+        # сообщения с кнопками (когда экран открыли), иначе время его отправки.
+        when = getattr(message, "edit_date", None) or getattr(message, "date", None)
+    if not isinstance(when, datetime.datetime):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.UTC)
+    return when
+
+
+def _is_stale_update(update, *, now=None) -> bool:
+    when = _update_timestamp(update)
+    if when is None:
+        return False
+    if now is None:
+        now = datetime.datetime.now(datetime.UTC)
+    return (now - when).total_seconds() > STALE_UPDATE_SECONDS
+
+
+async def _drain_stale_updates(application) -> None:
+    """Разбирает накопившиеся за простой обновления: старые пропускает, свежие обрабатывает.
+
+    Без этого после перезапуска бот последовательно отвечает на старые нажатия
+    (каждое обращение к DiKidi — секунды), и новый /start ждёт их в очереди.
+    Вызывается как post_init: до старта поллинга, после initialize().
+    """
+    fresh = 0
+    dropped = 0
+    offset = None
+
+    try:
+        for _ in range(_DRAIN_MAX_BATCHES):
+            updates = await application.bot.get_updates(offset=offset, limit=100, timeout=0)
+            if not updates:
+                break
+            for update in updates:
+                if _is_stale_update(update):
+                    dropped += 1
+                    continue
+                fresh += 1
+                try:
+                    await application.process_update(update)
+                except Exception:
+                    log.exception(
+                        "Ошибка обработки свежего обновления %s на старте",
+                        getattr(update, "update_id", "?"),
+                    )
+            offset = updates[-1].update_id + 1
+    except Exception:
+        log.exception("Не удалось разобрать накопленные обновления на старте")
+        return
+
+    if dropped or fresh:
+        log.info(
+            "Старт: пропущено устаревших обновлений %d, обработано свежих %d",
+            dropped,
+            fresh,
+        )
+
+
 def run_bot():
     logging.basicConfig(
         level=logging.INFO,
@@ -1192,7 +1300,14 @@ def run_bot():
     for logger_name in ("httpx", "httpcore", "telegram.request"):
         logging.getLogger(logger_name).setLevel(logging.WARNING)
 
-    app = Application.builder().token(TELEGRAM_TOKEN).post_stop(_on_shutdown).build()
+    app = (
+        Application.builder()
+        .token(TELEGRAM_TOKEN)
+        .application_class(TimedApplication)
+        .post_stop(_on_shutdown)
+        .post_init(_drain_stale_updates)
+        .build()
+    )
 
     if app.job_queue is not None:
         try:

@@ -1,6 +1,7 @@
 import copy
 import datetime
 import json
+import threading
 
 import pytest
 
@@ -27,6 +28,7 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(stats_store, "_dirty", False)
     monkeypatch.setattr(stats_store, "_last_saved_at", float("-inf"))
     monkeypatch.setattr(stats_store, "_flusher_started", True)
+    monkeypatch.setattr(stats_store, "_FLUSH_EVENT", threading.Event())
     return stats_store
 
 
@@ -52,6 +54,7 @@ def test_save_without_database_writes_json(store, monkeypatch, tmp_path):
     store.bump("clicks", 5)
 
     store.save()
+    store.flush()
 
     saved = json.loads((tmp_path / "stats.json").read_text(encoding="utf-8"))
     assert saved["clicks"] == 5
@@ -65,6 +68,7 @@ def test_save_falls_back_to_file_on_database_error(store, monkeypatch, tmp_path)
     store.bump("starts", 2)
 
     store.save()
+    store.flush()
 
     saved = json.loads((tmp_path / "stats.json").read_text(encoding="utf-8"))
     assert saved["starts"] == 2
@@ -102,22 +106,40 @@ def test_read_file_returns_none_for_missing_or_broken_file(store, tmp_path):
     assert store._read_file() is None
 
 
-def test_save_debounces_writes_between_interval(store, monkeypatch):
+def test_save_never_writes_synchronously(store, monkeypatch):
+    written = []
+    monkeypatch.setattr(store, "_persist", lambda payload: written.append(payload))
+
+    store.bump("starts")
+    store.save()
+
+    # Сетевой запрос в Neon не должен выполняться в event loop обработчика.
+    assert written == []
+    assert store._dirty is True
+    assert store._FLUSH_EVENT.is_set()
+
+    assert store.flush() is True
+    assert len(written) == 1
+    assert written[0]["starts"] == 1
+
+
+def test_save_after_recent_flush_waits_for_interval(store, monkeypatch):
     written = []
     monkeypatch.setattr(store, "SAVE_INTERVAL_SECONDS", 60.0)
     monkeypatch.setattr(store, "_persist", lambda payload: written.append(payload))
 
     store.bump("starts")
     store.save()
+    assert store.flush() is True
+    store._FLUSH_EVENT.clear()
+
     store.bump("starts")
     store.save()
 
+    # Только флаг и таймер фонового потока: немедленной записи нет.
     assert len(written) == 1
-    assert written[0]["starts"] == 1
-
-    assert store.flush() is True
-    assert len(written) == 2
-    assert written[1]["starts"] == 2
+    assert store._dirty is True
+    assert store._FLUSH_EVENT.is_set() is False
 
 
 def test_flush_without_changes_does_nothing(store, monkeypatch):

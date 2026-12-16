@@ -601,9 +601,19 @@ class FakeBuilder:
         self._post_stop = callback
         return self
 
+    def post_init(self, callback):
+        self._post_init = callback
+        return self
+
+    def application_class(self, cls):
+        self._application_class = cls
+        return self
+
     def build(self):
         instance = FakeApplication()
         instance.job_queue = FakeApplication.job_queue
+        instance.post_init = getattr(self, "_post_init", None)
+        instance.application_class = getattr(self, "_application_class", None)
         return instance
 
 
@@ -624,6 +634,10 @@ def test_run_bot_registers_jobs_and_handlers(monkeypatch):
     assert len(instance.error_handlers) == 1
     # Сообщения, пришедшие в окно деплоя, не выбрасываются.
     assert instance.polling["drop_pending_updates"] is False
+    # Перед поллингом старые накопленные обновления отсекаются, свежие обрабатываются.
+    assert instance.post_init is bot._drain_stale_updates
+    # Тайминг обработки каждого обновления — через подкласс Application.
+    assert instance.application_class is bot.TimedApplication
 
 
 def test_run_bot_without_job_queue(monkeypatch, caplog):
