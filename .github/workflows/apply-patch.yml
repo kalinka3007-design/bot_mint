@@ -1,0 +1,32 @@
+name: apply-patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Собрать патч из частей
+        run: |
+          set -euo pipefail
+          cat .patchparts/part-* | tr -d '\n' | base64 -d > /tmp/changes.patch.xz
+          unxz -f /tmp/changes.patch.xz
+          echo "605103ed2dab2f18aab374e84fd3a2a119e698834a0cba500328ae27492c857f  /tmp/changes.patch" | sha256sum -c -
+
+      - name: Применить и запушить
+        run: |
+          set -euo pipefail
+          git config user.name "claude-agent"
+          git config user.email "claude-agent@users.noreply.github.com"
+          git apply --verbose /tmp/changes.patch
+          rm -rf .patchparts
+          git add -A
+          git commit -m "Тайминг обновлений, отсечка устаревших на старте и фоновый сброс статистики"
+          git push origin HEAD:main
