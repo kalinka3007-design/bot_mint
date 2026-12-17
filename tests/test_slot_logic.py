@@ -14,6 +14,7 @@ from slot_logic import (
     _moscow_today,
     _plural_bookings,
     _sort_masters,
+    category_service_ids,
 )
 
 
@@ -59,10 +60,10 @@ def test_filter_node_keeps_only_services_present_in_dikidi():
     assert [item["url"] for item in result["services"]] == [_service("111")["url"]]
 
 
-def test_filter_node_keeps_laser_complex_without_dikidi_match():
+def test_filter_node_drops_laser_complex_without_dikidi_match():
     node = {"code": "laser_complex", "services": [_service("444")]}
 
-    assert _filter_node(node, set()) == node
+    assert _filter_node(node, set()) is None
 
 
 def test_filter_node_returns_none_for_empty_category():
@@ -135,3 +136,35 @@ def test_service_indexes_are_built_from_content():
 
 def test_moscow_today_uses_studio_timezone():
     assert _moscow_today() == datetime.now(STUDIO_TIMEZONE).date()
+
+
+def test_filter_node_drops_category_with_only_shared_service():
+    node = {"code": "cat", "services": [_service("999", shared=True)]}
+
+    assert _filter_node(node, {"999"}) is None
+
+
+def test_filter_node_appends_shared_service_after_regular_ones():
+    node = {"code": "cat", "services": [_service("111"), _service("999", shared=True)]}
+
+    result = _filter_node(node, {"111", "999"})
+
+    assert [item["url"] for item in result["services"]] == [
+        _service("111")["url"],
+        _service("999")["url"],
+    ]
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["epilation", "laser", "depilation", "body", "cosmetology"],
+)
+def test_category_service_ids_excludes_shared_consultation(code):
+    ids = category_service_ids(code)
+
+    assert ids
+    assert "23031703" not in ids
+
+
+def test_category_service_ids_unknown_code_is_empty():
+    assert category_service_ids("nosuch") == set()

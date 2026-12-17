@@ -168,6 +168,39 @@ def test_masters_for_service_skips_master_with_broken_catalog(monkeypatch):
     assert run(slot_finder._masters_for_service("21047026")) == {"2": "Мария"}
 
 
+def test_masters_for_service_filters_consultation_by_group(monkeypatch):
+    async def fake_masters():
+        return {"1": "Алла", "2": "Римма"}
+
+    async def fake_categories(mid):
+        if mid == "1":
+            return {"c1": {"services": {"20897105": "Лазер", "23031703": "Консультация"}}}
+        return {"c2": {"services": {"21047026": "Электро", "23031703": "Консультация"}}}
+
+    monkeypatch.setattr(slot_finder.dikidi, "get_masters", fake_masters)
+    monkeypatch.setattr(slot_finder.dikidi, "get_service_categories", fake_categories)
+
+    # Из группы «Лазерная эпиляция» консультацию видит только тот, кто делает лазер.
+    assert run(slot_finder._masters_for_service("23031703", group_code="laser")) == {"1": "Алла"}
+    # Без группы — все, у кого услуга есть.
+    assert run(slot_finder._masters_for_service("23031703")) == {"1": "Алла", "2": "Римма"}
+
+
+@pytest.mark.parametrize(
+    ("callback", "expected"),
+    [
+        ("srv:laser:0", "laser"),
+        ("srv2:cosmetology:cos_care:1", "cosmetology"),
+        ("srv3:cosmetology:cos_care:care_line:0", "cosmetology"),
+        ("main:booking", None),
+        ("slot:msrv_back", None),
+        ("", None),
+    ],
+)
+def test_group_code_from_callback(callback, expected):
+    assert slot_finder._group_code_from_callback(callback) == expected
+
+
 # ==============================================
 # ПОИСК ПАР В 4 РУКИ
 # ==============================================

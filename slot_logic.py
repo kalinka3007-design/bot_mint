@@ -89,22 +89,9 @@ def _sort_masters(masters: dict[str, str]):
 
 def _filter_node(node: dict, dikidi_ids: set[str]) -> dict | None:
     new = dict(node)
-    if "services" in node:
-        # Комплексы лазерной эпиляции не всегда приходят в списке
-        # категорий конкретного мастера, хотя их можно проверить через
-        # штатный поиск свободных окон по ID услуги.
-        keep_laser_complex = node.get("code") == "laser_complex"
-        services = [
-            s
-            for s in node["services"]
-            if not s.get("virtual")
-            and service_id_from_url(s.get("url", "")) not in TELEGRAM_HIDDEN_SERVICE_IDS
-            and (keep_laser_complex or service_id_from_url(s.get("url", "")) in dikidi_ids)
-        ]
-        if services:
-            new["services"] = services
-        else:
-            new.pop("services", None)
+
+    # Сначала подразделы: раздел «Лазерная эпиляция» состоит из них, и от их
+    # наличия зависит, показывать ли общую услугу вроде консультации.
     if "sub" in node:
         subs = []
         for sub in node["sub"]:
@@ -115,9 +102,51 @@ def _filter_node(node: dict, dikidi_ids: set[str]) -> dict | None:
             new["sub"] = subs
         else:
             new.pop("sub", None)
+
+    if "services" in node:
+        services: list[dict] = []
+        shared: list[dict] = []
+        for service in node["services"]:
+            if service.get("virtual"):
+                continue
+            service_id = service_id_from_url(service.get("url", ""))
+            if service_id in TELEGRAM_HIDDEN_SERVICE_IDS:
+                continue
+            if service_id not in dikidi_ids:
+                continue
+            (shared if service.get("shared") else services).append(service)
+
+        # Общая услуга (консультация) не держит раздел сама по себе: она
+        # появляется только там, где у мастера есть другие услуги группы.
+        if services or "sub" in new:
+            new["services"] = services + shared
+        else:
+            new.pop("services", None)
+
     if "services" not in new and "sub" not in new:
         return None
     return new
+
+
+def category_service_ids(code: str) -> set[str]:
+    """ID услуг группы в DiKidi. Общие услуги (консультация) не в счёт."""
+    ids: set[str] = set()
+
+    def walk(node: dict) -> None:
+        for service in node.get("services", []):
+            if service.get("virtual") or service.get("shared"):
+                continue
+            service_id = service_id_from_url(service.get("url", ""))
+            if service_id:
+                ids.add(service_id)
+        for sub in node.get("sub", []):
+            walk(sub)
+
+    category = BOOKING.get(code)
+    if isinstance(category, dict):
+        walk(category)
+
+    return ids
 
 
 def _filter_booking(booking: dict, dikidi_ids: set[str]) -> dict:

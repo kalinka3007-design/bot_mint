@@ -297,7 +297,8 @@ def service_card_screen(
         )
         rows.append([_btn("💬 Написать администратору", url=URL_QUESTION)])
 
-    if parent_code in ABONEMENT_SECTIONS:
+    # У бесплатной услуги (консультации) абонемента быть не может.
+    if parent_code in ABONEMENT_SECTIONS and parse_price(service.get("price", "")) > 0:
         abon_cb = f"sub_calc:{service_callback}"
         if _fits_callback(abon_cb):
             rows.append([_btn("📦 Узнать про абонемент", abon_cb)])

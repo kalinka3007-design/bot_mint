@@ -81,6 +81,7 @@ _EPHEMERAL_KEYS = (
     "slot_selected_time",
     "slot_msrv_sid",
     "slot_msrv_back_cb",
+    "slot_msrv_group",
     "slot_msrv_masters",
     "awaiting",
     "pending_bookings",

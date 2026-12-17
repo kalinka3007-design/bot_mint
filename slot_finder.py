@@ -37,6 +37,7 @@ from slot_logic import (
     _filter_booking,
     _moscow_today,
     _sort_masters,
+    category_service_ids,
     parse_service_callback,
 )
 from slot_views import MAX_4H_OPTIONS, MAX_DATES
@@ -76,6 +77,15 @@ def _clear_master_state(user_data: dict):
 def _clear_msrv_state(user_data: dict):
     user_data.pop("slot_msrv_sid", None)
     user_data.pop("slot_msrv_back_cb", None)
+    user_data.pop("slot_msrv_group", None)
+
+
+def _group_code_from_callback(back_cb: str) -> str | None:
+    """«srv:laser:0» или «srv2:laser:legs:0» → «laser»."""
+    parts = (back_cb or "").split(":")
+    if len(parts) >= 3 and parts[0] in {"srv", "srv2", "srv3"}:
+        return parts[1]
+    return None
 
 
 def _clear_4h_state(user_data: dict):
@@ -122,6 +132,7 @@ async def _masters_for_service(
     sid: str,
     *,
     raise_on_error: bool = False,
+    group_code: str | None = None,
 ) -> dict[str, str]:
     try:
         masters = await dikidi.get_masters()
@@ -131,18 +142,28 @@ async def _masters_for_service(
             raise
         return {}
 
+    group_ids = category_service_ids(group_code) if group_code else set()
+
     async def has_service(mid: str) -> bool:
         try:
             cats = await dikidi.get_service_categories(mid)
-            for cat in cats.values():
-                if sid in cat["services"]:
-                    return True
-            return False
         except DikidiError as e:
             log.warning("check master %s for service %s: %s", mid, sid, e)
             if raise_on_error:
                 raise
             return False
+
+        service_ids = {service_id for cat in cats.values() for service_id in cat["services"]}
+
+        if sid not in service_ids:
+            return False
+
+        # Консультация есть у всех мастеров: в группе показываем только тех,
+        # кто действительно делает другие услуги этой группы.
+        if group_ids and not service_ids & group_ids:
+            return False
+
+        return True
 
     results = await asyncio.gather(*(has_service(mid) for mid in masters))
     return {mid: name for (mid, name), ok in zip(masters.items(), results, strict=False) if ok}
@@ -609,8 +630,12 @@ async def slot_show_masters_for_service(update: Update, context: ContextTypes.DE
 
     context.user_data["slot_msrv_sid"] = sid
     context.user_data["slot_msrv_back_cb"] = back_cb
+    context.user_data["slot_msrv_group"] = _group_code_from_callback(back_cb)
 
-    filtered = await _masters_for_service(sid)
+    filtered = await _masters_for_service(
+        sid,
+        group_code=context.user_data["slot_msrv_group"],
+    )
     if not filtered:
         await _render_screen(q, context, slot_views.no_master_for_service_screen(service, back_cb))
         return
@@ -635,7 +660,10 @@ async def _msrv_back_render(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not service:
         await slot_show_masters(update, context)
         return
-    filtered = await _masters_for_service(sid)
+    filtered = await _masters_for_service(
+        sid,
+        group_code=context.user_data.get("slot_msrv_group"),
+    )
     sorted_masters = dict(_sort_masters(filtered))
     context.user_data["slot_msrv_masters"] = sorted_masters
     back_cb = context.user_data.get("slot_msrv_back_cb") or "main:booking"

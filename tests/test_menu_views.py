@@ -228,6 +228,32 @@ def test_service_card_shows_abonement_and_prep_for_their_sections():
     assert "prep_srv:laser:srv:laser:0" in callbacks(rows)
 
 
+def test_service_card_hides_abonement_for_free_service():
+    service = {
+        "name": "Консультация (20 мин)",
+        "price": "бесплатно",
+        "url": "https://dkd.su/1330084/s/23031703",
+    }
+
+    _text, rows = menu_views.service_card_screen(
+        service,
+        service_callback="srv:laser:0",
+        back_callback="book:laser",
+        back_title="категориям",
+        parent_code="laser",
+        breadcrumb="📅 Запись → Лазер",
+    )
+
+    assert not any(cb and cb.startswith("sub_calc:") for cb in callbacks(rows))
+
+
+@pytest.mark.parametrize("code", list(BOOKING))
+def test_each_group_offers_consultation(code):
+    services = BOOKING[code].get("services", [])
+
+    assert any(service.get("shared") for service in services)
+
+
 # ==============================================
 # АБОНЕМЕНТ
 # ==============================================

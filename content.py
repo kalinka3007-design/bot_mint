@@ -125,6 +125,12 @@ BOOKING: dict[str, dict[str, Any]] = {
                 "base_service_id": "21047192",  # ID услуги «3 часа» в DiKidi
                 "duration_minutes": 180,
             },
+            {
+                "name": "Консультация (20 мин)",
+                "price": "бесплатно",
+                "url": "https://dkd.su/1330084/s/23031703",
+                "shared": True,
+            },
         ],
     },
     "laser": {
@@ -284,6 +290,14 @@ BOOKING: dict[str, dict[str, Any]] = {
                 ],
             },
         ],
+        "services": [
+            {
+                "name": "Консультация (20 мин)",
+                "price": "бесплатно",
+                "url": "https://dkd.su/1330084/s/23031703",
+                "shared": True,
+            },
+        ],
     },
     "depilation": {
         "title": "🌿 Депиляция (воск)",
@@ -342,6 +356,12 @@ BOOKING: dict[str, dict[str, Any]] = {
                 "name": "Ноги полностью",
                 "price": "1 800 ₽",
                 "url": "https://dkd.su/1330084/s/15219856",
+            },
+            {
+                "name": "Консультация (20 мин)",
+                "price": "бесплатно",
+                "url": "https://dkd.su/1330084/s/23031703",
+                "shared": True,
             },
         ],
     },
@@ -434,6 +454,12 @@ BOOKING: dict[str, dict[str, Any]] = {
                 "name": "Микроволны (30 мин)",
                 "price": "3 000 ₽",
                 "url": "https://dkd.su/1330084/s/20814656",
+            },
+            {
+                "name": "Консультация (20 мин)",
+                "price": "бесплатно",
+                "url": "https://dkd.su/1330084/s/23031703",
+                "shared": True,
             },
         ],
     },
@@ -615,6 +641,14 @@ BOOKING: dict[str, dict[str, Any]] = {
                         "url": "https://dkd.su/1330084/s/21587484",
                     },
                 ],
+            },
+        ],
+        "services": [
+            {
+                "name": "Консультация (20 мин)",
+                "price": "бесплатно",
+                "url": "https://dkd.su/1330084/s/23031703",
+                "shared": True,
             },
         ],
     },
