@@ -200,7 +200,7 @@ def booking_choice_screen() -> tuple[str, list[Row]]:
 
 def category_list_screen() -> tuple[str, list[Row]]:
     rows = [[_btn(cat["title"], f"book:{code}")] for code, cat in BOOKING.items()]
-    rows.append([_btn("◀️ Назад", "main:booking")])
+    rows.append([_btn("◀️ К записи", "main:booking")])
     rows.append(main_menu_row())
     return hp("📅 Запись", "📅 Выберите тип услуги:"), rows
 

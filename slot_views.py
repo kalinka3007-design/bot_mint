@@ -364,12 +364,15 @@ def services_screen(
 
     if sub_code and sub2_code:
         back_cb = f"slot:sub:{parent_code}:{sub_code}"
+        back_label = "◀️ К разделу"
     elif sub_code:
         back_cb = f"slot:cat:{parent_code}"
+        back_label = "◀️ К категории"
     else:
         back_cb = "slot:back:cats"
+        back_label = "◀️ К категориям"
 
-    rows.append([_btn("◀️ Назад", back_cb)])
+    rows.append([_btn(back_label, back_cb)])
     rows.append(_main_menu_row())
 
     body = f"{breadcrumb}\n\n"
@@ -387,7 +390,7 @@ def services_screen(
 
 def service_not_found_screen(back_cb: str) -> tuple[str, list[Row]]:
     rows = [
-        [_btn("◀️ Назад", back_cb)],
+        [_btn("◀️ К услугам", back_cb)],
         _main_menu_row(),
     ]
     return "⚠️ Услуга не найдена.", rows
@@ -457,7 +460,7 @@ def prep_and_abonement_rows(service_id: str) -> list[Row]:
     if parent_code in ABONEMENT_SECTIONS:
         callback_data = f"sub_calc:{booking_cb}"
         if _fits_callback(callback_data):
-            rows.append([_btn("📦 Узнать про абонемент", callback_data)])
+            rows.append([_btn("📦 Абонемент", callback_data)])
     if parent_code in PREP_SECTIONS:
         callback_data = f"prep_srv:{parent_code}:{booking_cb}"
         if _fits_callback(callback_data):

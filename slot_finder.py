@@ -735,7 +735,7 @@ async def slot_choose_service(update: Update, context: ContextTypes.DEFAULT_TYPE
             context,
             "⚠️ У этой услуги нет онлайн-записи DiKidi.",
             kb(
-                [InlineKeyboardButton("◀️ Назад", callback_data=back_cb)],
+                [InlineKeyboardButton("◀️ К услугам", callback_data=back_cb)],
                 [InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")],
             ),
         )
