@@ -1,0 +1,45 @@
+name: Apply catalog patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decode and apply patch
+        env:
+          PATCH: "/Td6WFoAAATm1rRGAgAhARwAAAAQz1jM4AfvA5ddADIaSQnC/BF9UN4KT0fVpPMvv4lK345iMxeWsysyIxDQMjrfpCQPThutm180uq+i2Qp2qj0Jk9qdRBikgwh/Dgglq90t7RUK9osH2kGHeDsy/asNvvBJhINeq/KPmEvVnLX0p8nSbGQfbexV51i8x2OUIICwOtkoY0F3O10WNIfXsxUg72GB/3HYgO1GZOlfnRPef3vV1ownZiOlyppSQp68Ces1P2GQ/EBq5KrgOPGX5vKMbcUXbTxg072eBZOUaRzwP6BEwvEcvopJN1f6GrbrH7O+n91UL9PiEoAcqyRNv2bSTXAQaH15bAs0PSgf7LJ+cpihADU08PuoXiftEyfKEzjBGShTy5AxkDMl4ZiMK+qOb4Iq4sWQslpJmb1a8ip+RXAS3JKMgqn448i6E4iTAzoVgYK1Mcv0Y8OWCks3yMOcaWpjcdQhSrEZ3oRy+4THssHhyMRYQxS0owul4lqlXaPIPaibRgKI1kLblHBRf2mkj4uorL94zEVMY6+G8s2xFvLCLPcjV4tFbV4mGb6RzBpT+0M9jkUXuI5hlbEaEwC1m+mzovR3KTlwfKDPoEfmEMIGv4CRolcKQ19vt40DC33HTjU1sJrBZG87jznj8eUX1HXHUv8WCTPfn1OKRGXCaJgpdwN/U143kF7yZjUOhEplhgdTnMEhkmaDLzcyVJmqcgfUwpAxz6hurFf6wr1+TNJEY0HL3Sxk6tF9a9Le6e9w5ovhCodu79RwbCZllooAnli8Chd7zm9msmNZQkGaRzzHA83bZKY/D284CXZtVozj7zU36am0ySc0duHEhf8LWRJVjWrnx+wHhMVEWy6HwXWqrTjEgEPAZXAk8N/B+IS/fKPdP/w0YrDJTfFIYQKZmISW9r10L+23xTw6zFqKauVIYuQjZjsiNHcNAizJ79pGoD+K0vP0nPESP03L7bkYyZ8KUAHEiJQrNunsPcdqMJPTt5P+0KBTIClk7tsdlvPIOGeTV/WEYDwB/wTzGeFqET5ECy1iC88w1fgpRCqpq6J+LqAijshXPdCgkU+5YVPwh5BhUqbsklB/H8TEBG9irB69Id3Akgn8tNUhplUXxK6XcOx4M03cEdWIzqFX1GpWCw9zvMzj4F6SlO2hG4NTrmp3gxK8hTlteA0fNEjlIBO7b158/hz7qRG3TZAGNFkEvI3fjbohnDh4WMwHC7WOWg8Yyk1tJW0dyiJE1DvorHnFntoAAFThi60uJNAQAAGzB/APAACMOBFgscRn+wIAAAAABFla"
+        run: |
+          echo "$PATCH" | base64 -d | xz -d > /tmp/catalog.diff
+          echo "a361cf1195a68a7b9ef6bc0312be144249caf0640d9f0bf0d8d6f0994d8dad73  /tmp/catalog.diff" | sha256sum -c -
+          git apply --check /tmp/catalog.diff
+          git apply /tmp/catalog.diff
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Lint and test
+        env:
+          TELEGRAM_TOKEN: "000000000:test-token"
+          BOOKING_TOKEN_SECRET: "0123456789abcdef0123456789abcdef"
+        run: |
+          ruff check .
+          ruff format --check .
+          pytest -q
+
+      - name: Commit and push
+        run: |
+          git config user.name "kalinka3007-design"
+          git config user.email "kalin.ka.3007@gmail.com"
+          git commit -am "Не отдавать консультацию в публичный каталог сайта"
+          git push
