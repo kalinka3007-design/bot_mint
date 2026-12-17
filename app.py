@@ -59,8 +59,12 @@ def public_catalog_node(node):
     for child_key in ("services", "sub"):
         children = node.get(child_key)
         if isinstance(children, list):
+            # Общие услуги (консультация) на сайте выводятся отдельной кнопкой,
+            # поэтому в публичный каталог по группам не попадают.
             result[child_key] = [
-                public_catalog_node(child) for child in children if isinstance(child, dict)
+                public_catalog_node(child)
+                for child in children
+                if isinstance(child, dict) and not child.get("shared")
             ]
 
     return result

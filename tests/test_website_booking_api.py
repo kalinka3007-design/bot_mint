@@ -27,6 +27,30 @@ def test_slots_route_returns_result_for_taplink(monkeypatch):
     assert response.headers["Access-Control-Allow-Origin"] == ORIGIN
 
 
+def test_public_catalog_hides_shared_consultation():
+    client = flask_app.app.test_client()
+    response = client.get("/api/public/catalog")
+
+    assert response.status_code == 200
+
+    urls = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if isinstance(node.get("url"), str):
+                urls.append(node["url"])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(response.get_json()["directions"])
+
+    assert urls
+    assert not any("23031703" in url for url in urls)
+
+
 def test_slots_route_rejects_other_origin(monkeypatch):
     def should_not_run(**kwargs):
         raise AssertionError("Функция получения слотов не должна вызываться")
