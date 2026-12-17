@@ -26,10 +26,13 @@ from content import (
     PRICE_TEXTS,
     PROMO_TEXTS,
     TELEGRAM_HIDDEN_SERVICE_IDS,
+    URL_ASK,
+    URL_ASK_FOLLOWUP,
     URL_BONUS_BALANCE,
     URL_CANCEL,
     URL_CERTIFICATE,
     URL_CLIENT_REVIEWS,
+    URL_CONTACT,
     URL_ENTRANCE_PHOTO,
     URL_FRIEND,
     URL_INSTAGRAM,
@@ -39,7 +42,6 @@ from content import (
     URL_MAX,
     URL_NEW_MASTER,
     URL_PAYMENT,
-    URL_QUESTION,
     URL_REVIEW,
     URL_REVIEW_2GIS,
     URL_REVIEW_GOOGLE,
@@ -52,7 +54,10 @@ from content import (
     URL_VK,
     URL_WHATSAPP,
     URL_REVIEW_Zoon,
-    chat_url,
+    chat_booking_manual,
+    chat_subscription,
+    chat_subscription_buy,
+    section_label,
 )
 from dikidi_client import service_id_from_url
 from utils import hp
@@ -106,7 +111,7 @@ def main_menu_rows(*, is_admin: bool) -> list[Row]:
         [_btn("📚 Подготовка к эпиляции", "main:prep")],
         [_btn("💆 Уход после эпиляции", "main:after")],
         [_btn("📋 Прайс-лист", "main:price")],
-        [_btn("🎁 Бонусы и специальные предложения", "main:promo")],
+        [_btn("🎁 Бонусы и акции", "main:promo")],
         [_btn("ℹ️ О студии", "main:about")],
         [_btn("✍️ Задать вопрос", "main:ask")],
     ]
@@ -172,7 +177,7 @@ def find_service(service_callback: str):
 def get_parent_short_name(parent_code):
     return {
         "laser": "лазерную эпиляцию",
-        "body": "эстетику тела",
+        "body": "коррекцию фигуры",
         "epilation": "электроэпиляцию",
         "depilation": "депиляцию",
         "cosmetology": "эстетику лица",
@@ -186,8 +191,8 @@ def get_parent_short_name(parent_code):
 
 def booking_choice_screen() -> tuple[str, list[Row]]:
     rows = [
-        [_btn("📋 Выбрать услугу — знаю, что хочу", "book:start_services")],
-        [_btn("👩 Выбрать мастера — есть предпочтения", "slot:start")],
+        [_btn("📋 Выбрать услугу", "book:start_services")],
+        [_btn("👩 Выбрать мастера", "slot:start")],
         main_menu_row(),
     ]
     return hp("📅 Давайте подберём удобное время ✨", "С чего начнём?"), rows
@@ -295,13 +300,20 @@ def service_card_screen(
             f"✅ {service['name']} — {service['price']}\n\n"
             f"Запись на эту услугу — только через администратора: {PHONE_DISPLAY}"
         )
-        rows.append([_btn("💬 Написать администратору", url=URL_QUESTION)])
+        rows.append(
+            [
+                _btn(
+                    "💬 Написать в чат",
+                    url=chat_booking_manual(section_label(parent_code), service["name"]),
+                )
+            ]
+        )
 
     # У бесплатной услуги (консультации) абонемента быть не может.
     if parent_code in ABONEMENT_SECTIONS and parse_price(service.get("price", "")) > 0:
         abon_cb = f"sub_calc:{service_callback}"
         if _fits_callback(abon_cb):
-            rows.append([_btn("📦 Узнать про абонемент", abon_cb)])
+            rows.append([_btn("📦 Абонемент", abon_cb)])
     if parent_code in PREP_SECTIONS:
         prep_cb = f"prep_srv:{parent_code}:{service_callback}"
         if _fits_callback(prep_cb):
@@ -335,7 +347,6 @@ def subscription_screen(service: dict, service_callback: str) -> tuple[str, list
         return None
 
     quote = subscription_quote(price)
-    short_name = service["name"].split(" (")[0].lower()
 
     body = (
         f"📦 Абонемент на «{service['name']}»\n\n"
@@ -353,7 +364,7 @@ def subscription_screen(service: dict, service_callback: str) -> tuple[str, list
     rows = [
         [_btn("💬 Хочу купить 5 процедур", f"buy:5:{service_callback}")],
         [_btn("💬 Хочу купить 10 процедур", f"buy:10:{service_callback}")],
-        [_btn(f"◀️ Вернуться к {short_name}", service_callback)],
+        [_btn("◀️ К услуге", service_callback)],
         main_menu_row(),
     ]
     return hp("📅 Запись → Абонемент", body), rows
@@ -382,11 +393,7 @@ def purchase_screen(
         f"💰 Сумма: {format_money(total)} ₽"
     )
 
-    message_text = (
-        f"Хочу приобрести абонемент на {parent_label} "
-        f"«{service['name']}» — {count} процедур за {format_money(total)} ₽."
-    )
-    buy_url = chat_url(message_text)
+    buy_url = chat_subscription_buy(parent_label, service["name"], count)
     if len(buy_url) > 2000:
         buy_url = URL_SUBSCRIPTION
 
@@ -400,7 +407,7 @@ def purchase_screen(
 
     rows = [
         [_btn("💬 Отправить администратору", url=buy_url)],
-        [_btn("◀️ Вернуться к абонементу", f"sub_calc:{service_callback}")],
+        [_btn("◀️ К абонементу", f"sub_calc:{service_callback}")],
         main_menu_row(),
     ]
     return {
@@ -478,7 +485,7 @@ def price_menu_screen(
         [_btn("⚡ Электроэпиляция", "price:epilation")],
         [_btn("💡 Лазерная эпиляция", "price:laser")],
         [_btn(depilation_label, "price:depilation")],
-        [_btn("🔸 Эстетика тела", "price:body")],
+        [_btn("🔸 Коррекция фигуры", "price:body")],
         [_btn("🔹 Эстетика лица", "price:cosmetology")],
         main_menu_row(),
     ]
@@ -492,10 +499,12 @@ def price_screen(code: str) -> tuple[str, list[Row]]:
     if code in PREP_SECTIONS:
         rows.append([_btn("📚 Как подготовиться", f"prep:{code}")])
     if code in ABONEMENT_SECTIONS:
-        rows.append([_btn("📦 Узнать про абонемент", "promo:subscriptions")])
+        abon_cb = f"promo:subscriptions:{code}"
+        if _fits_callback(abon_cb):
+            rows.append([_btn("📦 Абонемент", abon_cb)])
     rows.append([_btn("◀️ К прайс-листу", "main:price")])
     rows.append(main_menu_row())
-    return hp(f"📋 Прайс-лист → {code}", text), rows
+    return hp(f"📋 Прайс-лист → {section_label(code)}", text), rows
 
 
 def promo_menu_screen(hint: str | None = None) -> tuple[str, list[Row]]:
@@ -513,16 +522,24 @@ def promo_menu_screen(hint: str | None = None) -> tuple[str, list[Row]]:
     return hp("🎁 Акции и бонусы", f"🎁 Акции и бонусы\n\n{hint}"), rows
 
 
+_PROMO_TITLES = {
+    "review": "Бонусы за отзыв",
+    "new": "Знакомство с мастером",
+    "subscriptions": "Абонементы",
+    "bonus": "Мои бонусы",
+    "certificate": "Сертификат",
+    "friend": "Приведи подругу",
+}
+
 _PROMO_LINKS = {
     "new": ("💬 Узнать подробнее", URL_NEW_MASTER),
-    "subscriptions": ("💬 Узнать подробнее", URL_SUBSCRIPTION),
     "bonus": ("💬 Узнать баланс бонусов", URL_BONUS_BALANCE),
     "certificate": ("💬 Купить сертификат", URL_CERTIFICATE),
     "friend": ("💬 Сообщить администратору", URL_FRIEND),
 }
 
 
-def promo_screen(code: str) -> tuple[str, list[Row]]:
+def promo_screen(code: str, section: str | None = None) -> tuple[str, list[Row]]:
     text = PROMO_TEXTS.get(code, "Информация недоступна.")
 
     if code == "review":
@@ -538,6 +555,9 @@ def promo_screen(code: str) -> tuple[str, list[Row]]:
             [_btn("Stilistic", url=URL_REVIEW_STILISTIC)],
             [_btn("💬 Сообщить об отзыве", url=URL_REVIEW)],
         ]
+    elif code == "subscriptions":
+        url = chat_subscription(get_parent_short_name(section)) if section else URL_SUBSCRIPTION
+        rows = [[_btn("💬 Узнать подробнее", url=url)]]
     elif code in _PROMO_LINKS:
         label, url = _PROMO_LINKS[code]
         rows = [[_btn(label, url=url)]]
@@ -546,7 +566,7 @@ def promo_screen(code: str) -> tuple[str, list[Row]]:
 
     rows.append([_btn("◀️ К акциям", "main:promo")])
     rows.append(main_menu_row())
-    return hp(f"🎁 Акции → {code}", text), rows
+    return hp(f"🎁 Акции → {_PROMO_TITLES.get(code, code)}", text), rows
 
 
 # ==============================================
@@ -654,7 +674,7 @@ def faq_screen(code: str) -> tuple[str, list[Row]]:
         body = f"📞 {PHONE_DISPLAY}\n(нажмите, чтобы позвонить)"
         rows = [
             [_btn("📞 Позвонить", url=PHONE_TEL)],
-            [_btn("✈️ Telegram", url=URL_QUESTION)],
+            [_btn("✈️ Telegram", url=URL_CONTACT)],
             [_btn("💬 WhatsApp", url=URL_WHATSAPP)],
             [_btn("📱 МАХ", url=URL_MAX)],
             [_btn("◀️ К вопросам", "about:faq")],
@@ -686,7 +706,7 @@ def ask_screen() -> tuple[str, list[Row]]:
         "Перейдите в чат со студией — администратор ответит в ближайшее время."
     )
     rows = [
-        [_btn("💬 Написать администратору", url=URL_QUESTION)],
+        [_btn("💬 Написать в чат", url=URL_ASK)],
         main_menu_row(),
     ]
     return hp("✍️ Задать вопрос", body), rows
@@ -703,10 +723,10 @@ def ask_followup_screen(sent: bool) -> tuple[str, list[Row]]:
     else:
         body = "✍️ Ваш вопрос будет передан администратору.\n\nЕсли срочно — напишите напрямую:"
     rows = [
-        [_btn("💬 Написать администратору", url=URL_QUESTION)],
+        [_btn("💬 Написать в чат", url=URL_ASK_FOLLOWUP)],
         main_menu_row(),
     ]
-    return body, rows
+    return hp("✍️ Задать вопрос", body), rows
 
 
 # ==============================================
@@ -733,12 +753,7 @@ def text_intent(text: str) -> str | None:
 
 def text_intent_screen(intent: str) -> tuple[str, list[Row]] | None:
     if intent == "booking":
-        rows = [
-            [_btn("📋 Выбрать услугу", "book:start_services")],
-            [_btn("👩 Выбрать мастера", "slot:start")],
-            main_menu_row(),
-        ]
-        return hp("📅 Запись", "📅 Запись\n\nКак вам удобнее выбрать?"), rows
+        return booking_choice_screen()
     if intent == "prep":
         return prep_menu_screen("Выберите тип:")
     if intent == "after":

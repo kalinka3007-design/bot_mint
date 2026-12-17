@@ -17,6 +17,7 @@ import stats_store
 from booking_flow import (
     DurationError,
     admin_summary,
+    booking_results,
     build_booking,
     build_four_hands_bookings,
     is_four_hands_booking,
@@ -27,7 +28,12 @@ from booking_flow import (
     service_duration_minutes,
 )
 from booking_service import execute_registered_booking, register_booking
-from content import BOOKING
+from content import (
+    BOOKING,
+    chat_booking_failed,
+    chat_booking_journal,
+    chat_booking_partial,
+)
 from dikidi_client import DikidiClient, DikidiError, service_id_from_url
 from slot_logic import (
     SERVICE_BY_ID,
@@ -816,6 +822,18 @@ async def _render_dates(
 
 async def slot_back_to_dates(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
+
+    # Возврат из формы контактов: незавершённое оформление больше не ждём.
+    for key in (
+        "awaiting",
+        "pending_bookings",
+        "pending_booking_kind",
+        "pending_booking_attempt_id",
+        "client_name",
+        "client_phone",
+    ):
+        context.user_data.pop(key, None)
+
     sid = context.user_data.get("slot_service_id")
     mid = context.user_data.get("slot_master_id")
     if not sid or not mid:
@@ -851,15 +869,26 @@ async def slot_show_times(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _render_screen(q, context, slot_views.stale_session_screen())
         return
 
+    mname = context.user_data.get("slot_master_name", "")
+    sname = context.user_data.get("slot_service_name", "")
+
     try:
         slots = await dikidi.available_slots(sid, mid, day)
     except DikidiError as e:
         log.warning("slot times %s: %s", day, e)
-        await _render_screen(q, context, slot_views.times_unavailable_screen(ds))
+        await _render_screen(
+            q,
+            context,
+            slot_views.times_unavailable_screen(ds, master_name=mname, service_name=sname),
+        )
         return
 
     if not slots:
-        await _render_screen(q, context, slot_views.times_empty_screen(day, ds))
+        await _render_screen(
+            q,
+            context,
+            slot_views.times_empty_screen(day, ds, master_name=mname, service_name=sname),
+        )
         return
 
     stats_store.bump("funnel.times_shown")
@@ -1151,10 +1180,11 @@ async def _process_pending_bookings(
         if is_full_success(operation) and is_four_hands_booking(booking_kind, operation.total):
             stats_store.bump("funnel.4hands_completed")
 
-        await update.message.reply_text(
-            text,
-            reply_markup=kb([InlineKeyboardButton("🏠 Главное меню", callback_data="main:menu")]),
+        rows = slot_views.booking_result_rows(
+            full_success=is_full_success(operation),
+            admin_chat_url=_result_chat_url(operation, bookings),
         )
+        await update.message.reply_text(text, reply_markup=kb(*rows))
 
         if admin_id:
             await _notify_admin_about_booking(
@@ -1169,6 +1199,26 @@ async def _process_pending_bookings(
 
     finally:
         context.user_data["booking_in_progress"] = False
+
+
+def _result_chat_url(operation, bookings: list[dict]) -> str:
+    """Ссылка в чат с контекстом записи — для исходов, где нужна проверка."""
+    failed = [booking for booking, ok, _ in booking_results(operation) if not ok]
+    first = next(iter(failed or bookings), None)
+
+    if not first:
+        return ""
+
+    day = date.fromisoformat(str(first["date"])).strftime("%d.%m.%Y")
+    service = str(first["service_name"])
+    master = str(first["master_name"])
+    time_text = str(first["time"])
+
+    if not operation.journal_saved:
+        return chat_booking_journal(service, master, day, time_text)
+    if operation.success_count > 0:
+        return chat_booking_partial(day, time_text)
+    return chat_booking_failed(service, master, day, time_text)
 
 
 async def _notify_admin_about_booking(

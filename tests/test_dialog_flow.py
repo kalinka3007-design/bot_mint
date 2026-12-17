@@ -234,7 +234,7 @@ def test_handle_message_routes_booking_request_and_counts_funnel(monkeypatch):
     update = FakeUpdate(text="хочу записаться")
     run(bot.handle_message(update, FakeContext()))
 
-    assert "Как вам удобнее выбрать?" in last_text(update)
+    assert "С чего начнём?" in last_text(update)
     assert bumps == ["funnel.booking_choice"]
 
 

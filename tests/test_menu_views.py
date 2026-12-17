@@ -7,7 +7,14 @@ import pytest
 os.environ.setdefault("TELEGRAM_TOKEN", "000000000:test-token")
 
 import menu_views
-from content import BOOKING, MASTERS, PHONE_DISPLAY, URL_QUESTION
+from content import (
+    BOOKING,
+    MASTERS,
+    PHONE_DISPLAY,
+    URL_ASK,
+    chat_booking_manual,
+    section_label,
+)
 
 
 def callbacks(rows):
@@ -193,7 +200,7 @@ def test_service_card_without_dikidi_id_points_to_admin():
     )
 
     assert PHONE_DISPLAY in text
-    assert URL_QUESTION in urls(rows)
+    assert urls(rows) == [chat_booking_manual(section_label("laser"), "Услуга")]
 
 
 def test_service_card_drops_buttons_that_do_not_fit_callback_limit():
@@ -283,7 +290,7 @@ def test_subscription_screen_offers_both_packages():
         "srv:laser:0",
         "main:menu",
     ]
-    assert "лазерная эпиляция" in labels(rows)[2]
+    assert labels(rows)[2] == "◀️ К услуге"
 
 
 @pytest.mark.parametrize(("count", "expected"), [(5, 7125), (10, 12750)])
@@ -374,7 +381,7 @@ def test_price_screen_adds_prep_and_package_buttons():
     _text, rows = menu_views.price_screen("laser")
 
     assert "prep:laser" in callbacks(rows)
-    assert "promo:subscriptions" in callbacks(rows)
+    assert "promo:subscriptions:laser" in callbacks(rows)
     assert callbacks(rows)[-2:] == ["main:price", "main:menu"]
 
 
@@ -464,7 +471,7 @@ def test_faq_unknown_code_keeps_navigation():
 def test_ask_screen_points_to_admin_chat():
     _text, rows = menu_views.ask_screen()
 
-    assert urls(rows) == [URL_QUESTION]
+    assert urls(rows) == [URL_ASK]
     assert callbacks(rows) == ["main:menu"]
 
 
@@ -519,7 +526,7 @@ def test_text_intent_screen_returns_menu_per_intent():
         for intent in ("booking", "prep", "after", "promo", "price")
     }
 
-    assert "Как вам удобнее выбрать?" in texts["booking"]
+    assert "С чего начнём?" in texts["booking"]
     assert texts["prep"].endswith("Выберите тип:")
     assert texts["after"].endswith("Выберите тип:")
     assert texts["promo"].endswith("Выберите раздел:")

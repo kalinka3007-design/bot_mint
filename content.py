@@ -14,24 +14,36 @@ STUDIO_CHAT_BASE = "https://t.me/MintGlow_9k1"
 TELEGRAM_HIDDEN_SERVICE_IDS = {"20814603", "20814656"}
 
 
+# Пометка канала в каждом предзаполненном сообщении: администратор ищет
+# обращения из бота по этому хештегу. Для сайта будет свой.
+CHAT_MARK = "#бот"
+
+
 def chat_url(text=""):
     if not text:
         return STUDIO_CHAT_BASE
     return f"{STUDIO_CHAT_BASE}?text={quote(text)}"
 
 
-URL_BONUS_BALANCE = chat_url("Здравствуйте! Хочу узнать баланс бонусов.")
-URL_CERTIFICATE = chat_url("Здравствуйте! Хочу купить подарочный сертификат.")
-URL_SUBSCRIPTION = chat_url("Здравствуйте! Интересует абонемент.")
-URL_REVIEW = chat_url("Здравствуйте! Я оставил(а) отзыв, хочу получить бонусы.")
-URL_PAYMENT = chat_url("Здравствуйте! Вопрос по оплате.")
-URL_TRANSFER = chat_url("Здравствуйте! Хочу перенести запись.")
-URL_CANCEL = chat_url("Здравствуйте! Хочу отменить запись.")
-URL_LATE = chat_url("Здравствуйте! Я опаздываю на процедуру.")
-URL_SAME_DAY = chat_url("Здравствуйте! Хочу записаться на сегодня.")
-URL_QUESTION = chat_url("Здравствуйте! У меня вопрос.")
-URL_FRIEND = chat_url("Здравствуйте! Хочу участвовать в акции «Приведи подругу».")
-URL_NEW_MASTER = chat_url("Здравствуйте! Интересует акция «Знакомство с мастером».")
+def _chat(text: str) -> str:
+    """Ссылка в чат студии с готовым сообщением и пометкой канала."""
+    return chat_url(f"{text} {CHAT_MARK}")
+
+
+URL_BONUS_BALANCE = _chat("Здравствуйте! Хочу узнать баланс бонусов.")
+URL_CERTIFICATE = _chat("Здравствуйте! Хочу купить подарочный сертификат.")
+URL_SUBSCRIPTION = _chat("Здравствуйте! Интересует абонемент.")
+URL_REVIEW = _chat("Здравствуйте! Я оставил(а) отзыв, хочу получить бонусы.")
+URL_PAYMENT = _chat("Здравствуйте! Вопрос по оплате.")
+URL_TRANSFER = _chat("Здравствуйте! Хочу перенести запись.")
+URL_CANCEL = _chat("Здравствуйте! Хочу отменить запись.")
+URL_LATE = _chat("Здравствуйте! Я опаздываю на процедуру.")
+URL_SAME_DAY = _chat("Здравствуйте! Хочу записаться на сегодня.")
+URL_ASK = _chat("Здравствуйте! У меня общий вопрос о студии.")
+URL_ASK_FOLLOWUP = _chat("Здравствуйте! Я уже задавал(а) вопрос в боте — жду ответа.")
+URL_CONTACT = _chat("Здравствуйте! Хочу связаться с администратором студии.")
+URL_FRIEND = _chat("Здравствуйте! Хочу участвовать в акции «Приведи подругу».")
+URL_NEW_MASTER = _chat("Здравствуйте! Интересует акция «Знакомство с мастером».")
 
 DIKIDI_URL = "https://dikidi.ru/1330084?p=2.pi-po-sm&o=1"
 
@@ -39,7 +51,7 @@ URL_REVIEW_YANDEX = "https://clck.ru/3Ve8tD"
 URL_REVIEW_Zoon = "https://clck.ru/3UP7Zk"
 URL_REVIEW_2GIS = "https://clck.ru/3UP9jH"
 URL_REVIEW_GOOGLE = "https://clck.ru/3Vu3uy"
-URL_REVIEW_STILISTIC = chat_url("Здравствуйте! Хочу оставить отзыв на Stilistic.")
+URL_REVIEW_STILISTIC = _chat("Здравствуйте! Хочу оставить отзыв на Stilistic.")
 
 URL_MAPS_YANDEX = "https://clck.ru/3W4kYz"
 URL_MAPS_GOOGLE = "https://clck.ru/3W4kQh"
@@ -734,6 +746,57 @@ PRICE_TEXTS = {
         "Крема, сыворотки, концентраты (20 минут) — 300 ₽"
     ),
 }
+
+
+def section_label(code: str) -> str:
+    """Название группы без эмодзи: «⚡ Электроэпиляция» → «Электроэпиляция»."""
+    title = str(BOOKING.get(code, {}).get("title", code))
+    _, _, rest = title.partition(" ")
+    return rest or title
+
+
+def chat_booking_manual(section: str, service: str) -> str:
+    return _chat(
+        f"Здравствуйте! Хочу записаться: {section}, «{service}». Когда есть свободное время?"
+    )
+
+
+def chat_four_hands(duration: str) -> str:
+    return _chat(
+        f"Здравствуйте! Хочу электроэпиляцию в 4 руки ({duration}). " "Как это можно организовать?"
+    )
+
+
+def chat_subscription(section: str) -> str:
+    return _chat(f"Здравствуйте! Интересует абонемент на {section}.")
+
+
+def chat_subscription_buy(section: str, service: str, count: int) -> str:
+    return _chat(
+        f"Здравствуйте! Хочу купить абонемент на {section}, «{service}» — {count} процедур."
+    )
+
+
+def chat_booking_failed(service: str, master: str, day: str, time: str) -> str:
+    return _chat(
+        f"Здравствуйте! Запись не подтвердилась: «{service}», мастер {master}, "
+        f"{day} в {time}. Подскажите, пожалуйста."
+    )
+
+
+def chat_booking_partial(day: str, time: str) -> str:
+    return _chat(
+        "Здравствуйте! Подтвердилась только одна из двух записей в 4 руки: "
+        f"{day} в {time}. Проверьте, пожалуйста."
+    )
+
+
+def chat_booking_journal(service: str, master: str, day: str, time: str) -> str:
+    return _chat(
+        "Здравствуйте! Бот не смог подтвердить, создалась ли запись: "
+        f"«{service}», мастер {master}, {day} в {time}. Проверьте, пожалуйста, в журнале."
+    )
+
 
 ABONEMENT_SECTIONS = ("laser", "body")
 PREP_SECTIONS = ("epilation", "laser", "depilation")

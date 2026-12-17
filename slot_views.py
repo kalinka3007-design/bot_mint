@@ -10,7 +10,14 @@ from datetime import date
 
 from telegram import InlineKeyboardButton
 
-from content import ABONEMENT_SECTIONS, BOOKING, PREP_SECTIONS, chat_url
+from content import (
+    ABONEMENT_SECTIONS,
+    BOOKING,
+    PREP_SECTIONS,
+    URL_CANCEL,
+    URL_MAPS_YANDEX,
+    chat_four_hands,
+)
 from slot_logic import (
     SERVICE_PATH,
     VIRTUAL_SERVICES,
@@ -36,7 +43,7 @@ def _main_menu_row() -> Row:
 
 def _back_to_durations_row(has_tree: bool) -> Row:
     back_cb = "slot:back:cats" if has_tree else "book:start_services"
-    return [_btn("◀️ К выбору длительности", back_cb)]
+    return [_btn("◀️ К категориям", back_cb)]
 
 
 def _fits_callback(callback_data: str) -> bool:
@@ -183,17 +190,14 @@ def four_hands_no_options_screen(
     reason: str,
     has_tree: bool,
     *,
-    admin_label: str = "💬 Уточнить время у администратора",
+    admin_label: str = "💬 Написать в чат",
     show_back: bool = True,
 ) -> tuple[str, list[Row]]:
     service = VIRTUAL_SERVICES.get(virtual_code, {})
     service_name = service.get("name", "Электроэпиляция в 4 руки")
 
-    msg = (
-        f"Здравствуйте! Хочу записаться на {service_name.lower()}. "
-        f"Подскажите, как это можно организовать."
-    )
-    admin_url = chat_url(msg)
+    hours = "3 часа" if virtual_code == "4hands_3h" else "2 часа"
+    admin_url = chat_four_hands(hours)
 
     if reason == "not_enough_masters":
         body = (
@@ -219,7 +223,7 @@ def four_hands_no_options_screen(
 
     rows: list[Row] = []
     if reason == "dikidi_error":
-        rows.append([_btn("🔄 Повторить поиск", f"slot:4h_start:{virtual_code}")])
+        rows.append([_btn("🔄 Обновить", f"slot:4h_start:{virtual_code}")])
     if virtual_code == "4hands_3h" and reason == "no_slots":
         rows.append([_btn("🤝 Показать варианты на 2 часа", "slot:4h_start:4hands_2h")])
     rows.append([_btn(admin_label, url=admin_url)])
@@ -237,8 +241,8 @@ def four_hands_no_options_screen(
 
 def masters_error_screen() -> tuple[str, list[Row]]:
     rows = [
-        [_btn("🔄 Повторить поиск времени", "slot:start")],
-        [_btn("◀️ К выбору записи", "main:booking")],
+        [_btn("🔄 Обновить", "slot:start")],
+        [_btn("◀️ К записи", "main:booking")],
         _main_menu_row(),
     ]
     return "⚠️ Не удалось загрузить мастеров из DiKidi.", rows
@@ -246,14 +250,14 @@ def masters_error_screen() -> tuple[str, list[Row]]:
 
 def masters_screen(masters: dict[str, str]) -> tuple[str, list[Row]]:
     rows = [[_btn(name, f"slot:master:{mid}")] for mid, name in masters.items()]
-    rows.append([_btn("◀️ К выбору записи", "main:booking")])
+    rows.append([_btn("◀️ К записи", "main:booking")])
     rows.append(_main_menu_row())
     return hp("📅 Запись → Мастера", "👩 Выбери специалиста:"), rows
 
 
 def categories_error_screen(master_id: str) -> tuple[str, list[Row]]:
     rows = [
-        [_btn("🔄 Повторить поиск времени", f"slot:master:{master_id}")],
+        [_btn("🔄 Обновить", f"slot:master:{master_id}")],
         [_btn("◀️ К мастерам", "slot:back:masters")],
         _main_menu_row(),
     ]
@@ -391,7 +395,7 @@ def service_not_found_screen(back_cb: str) -> tuple[str, list[Row]]:
 
 def no_master_for_service_screen(service: dict, back_cb: str) -> tuple[str, list[Row]]:
     rows = [
-        [_btn("◀️ Вернуться к услугам", back_cb)],
+        [_btn("◀️ К услугам", back_cb)],
         _main_menu_row(),
     ]
     return (
@@ -409,7 +413,7 @@ def masters_for_service_screen(
 ) -> tuple[str, list[Row]]:
     rows = [[_btn(name, f"slot:msrv_go:{mid}")] for mid, name in masters.items()]
     if show_back:
-        rows.append([_btn("◀️ Вернуться к услугам", back_cb)])
+        rows.append([_btn("◀️ К услугам", back_cb)])
     rows.append(_main_menu_row())
     return (
         hp(
@@ -476,13 +480,13 @@ def dates_screen(
     "list" — есть даты.
     """
     is_msrv = (back_cb or "").startswith("slot:msrv")
-    back_label = "◀️ К мастерам" if is_msrv else "◀️ Вернуться к услугам"
+    back_label = "◀️ К мастерам" if is_msrv else "◀️ К услугам"
     other_master_cb = "slot:msrv_back" if is_msrv else "slot:back:masters"
 
     if had_error and not days:
         body = f"{_dates_header(service, master_name)}\n\n⚠️ Не удалось получить расписание.\n\nПопробуйте ещё раз через минуту."
         rows = [
-            [_btn("🔄 Повторить поиск времени", "slot:back:dates")],
+            [_btn("🔄 Обновить", "slot:back:dates")],
             _main_menu_row(),
         ]
         return "error", hp(f"📅 Запись → {master_name} → {service['name']}", body), rows
@@ -494,7 +498,7 @@ def dates_screen(
             "Можно попробовать другого мастера — у него может быть другое расписание."
         )
         rows = [
-            [_btn("👩 Выбрать другого мастера", other_master_cb)],
+            [_btn("👩 Другой мастер", other_master_cb)],
             [_btn(back_label, back_cb)],
             _main_menu_row(),
         ]
@@ -524,26 +528,38 @@ def dates_screen(
 # ==============================================
 
 
-def times_unavailable_screen(date_str: str) -> tuple[str, list[Row]]:
+def times_unavailable_screen(
+    date_str: str, *, master_name: str = "", service_name: str = ""
+) -> tuple[str, list[Row]]:
     rows = [
-        [_btn("🔄 Обновить свободное время", f"slot:date:{date_str}")],
-        [_btn("◀️ Выбрать другую дату", "slot:back:dates")],
+        [_btn("🔄 Обновить", f"slot:date:{date_str}")],
+        [_btn("◀️ Другая дата", "slot:back:dates")],
         _main_menu_row(),
     ]
-    return "⚠️ Не удалось получить расписание. Попробуйте проверить ещё раз.", rows
+    path = _times_path(master_name, service_name)
+    body = "⚠️ Не удалось получить расписание. Попробуйте проверить ещё раз."
+    return hp(path, body), rows
 
 
-def times_empty_screen(day: date, date_str: str) -> tuple[str, list[Row]]:
+def times_empty_screen(
+    day: date, date_str: str, *, master_name: str = "", service_name: str = ""
+) -> tuple[str, list[Row]]:
     rows = [
-        [_btn("🔄 Обновить свободное время", f"slot:date:{date_str}")],
-        [_btn("◀️ Выбрать другую дату", "slot:back:dates")],
+        [_btn("🔄 Обновить", f"slot:date:{date_str}")],
+        [_btn("◀️ Другая дата", "slot:back:dates")],
         _main_menu_row(),
     ]
     body = (
         f"На {day.strftime('%d.%m.%Y')} свободных окон не осталось. "
         "Можно проверить ещё раз или выбрать другую дату."
     )
-    return body, rows
+    return hp(_times_path(master_name, service_name), body), rows
+
+
+def _times_path(master_name: str, service_name: str) -> str:
+    if master_name and service_name:
+        return f"📅 Запись → {master_name} → {service_name}"
+    return "📅 Запись → Время"
 
 
 def times_screen(
@@ -563,7 +579,7 @@ def times_screen(
         for i in range(0, len(times), 3)
     ]
     rows.extend(prep_and_abonement_rows(service_id))
-    rows.append([_btn("◀️ Выбрать другую дату", "slot:back:dates")])
+    rows.append([_btn("◀️ Другая дата", "slot:back:dates")])
     rows.append(_main_menu_row())
 
     body = (
@@ -587,7 +603,10 @@ def contacts_request_screen(bookings: list[dict]) -> tuple[str, list[Row]]:
         )
     lines.append("\n\nКак вас зовут?")
 
-    rows = [[_btn("❌ Отменить оформление", "booking:cancel")]]
+    rows = [
+        [_btn("◀️ Другое время", "slot:back:dates")],
+        [_btn("❌ Отменить", "booking:cancel")],
+    ]
     return hp("📅 Запись", "\n".join(lines)), rows
 
 
@@ -610,6 +629,22 @@ FOUR_HANDS_DURATION_FAILED = (
 BOOKING_DATA_MISSING = "⚠️ Не хватает данных для записи. Начните оформление заново."
 BOOKING_BUSY = "⏳ Запись уже обрабатывается. Пожалуйста, подождите."
 BOOKING_CREATING = "⏳ Создаю и проверяю запись в DiKidi…"
+
+
+def booking_result_rows(*, full_success: bool, admin_chat_url: str = "") -> list[Row]:
+    """Кнопки под итогом записи: у успеха и у провала разные следующие шаги."""
+    if full_success:
+        rows: list[Row] = [
+            [_btn("📍 Как добраться", url=URL_MAPS_YANDEX)],
+            [_btn("❌ Отменить запись", url=URL_CANCEL)],
+        ]
+    elif admin_chat_url:
+        rows = [[_btn("💬 Написать в чат", url=admin_chat_url)]]
+    else:
+        rows = []
+
+    rows.append(_main_menu_row())
+    return rows
 
 
 def restart_rows() -> list[Row]:

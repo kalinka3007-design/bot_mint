@@ -105,7 +105,7 @@ def fmt_top_categories():
         "epilation": "⚡ Электроэпиляция",
         "laser": "💡 Лазерная эпиляция",
         "depilation": "🌿 Депиляция",
-        "body": "🔸 Эстетика тела",
+        "body": "🔸 Коррекция фигуры",
         "cosmetology": "🔹 Эстетика лица",
     }
     items = sorted(stats["categories"].items(), key=lambda x: -x[1])[:3]
@@ -275,7 +275,7 @@ async def _deeplink_4hands(update: Update, context: ContextTypes.DEFAULT_TYPE, v
             virtual_code,
             reason,
             False,
-            admin_label="💬 Написать администратору",
+            admin_label="💬 Написать в чат",
             show_back=False,
         )
         await message.reply_text(text, reply_markup=kb(*rows))
@@ -874,8 +874,10 @@ async def show_promo_menu(update, context):
 
 async def promo_callback(update, context):
     query = update.callback_query
-    code = query.data.split(":", 1)[1]
-    await _render(query, context, menu_views.promo_screen(code))
+    parts = query.data.split(":", 2)
+    code = parts[1]
+    section = parts[2] if len(parts) > 2 else None
+    await _render(query, context, menu_views.promo_screen(code, section))
 
 
 # ==============================================

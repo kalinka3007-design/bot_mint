@@ -555,7 +555,7 @@ def test_contacts_request_screen_lists_bookings():
     assert "1. Лазерная эпиляция — Алла, 20.12.2026 в 10:00" in text
     assert "2. Лазерная эпиляция — Мария, 20.12.2026 в 10:00" in text
     assert "Как вас зовут?" in text
-    assert callbacks(rows) == ["booking:cancel"]
+    assert callbacks(rows) == ["slot:back:dates", "booking:cancel"]
 
 
 def test_duration_error_screens_suggest_restart():
