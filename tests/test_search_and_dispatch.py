@@ -377,25 +377,18 @@ def test_universal_callback_shows_stats_for_admin(monkeypatch):
     assert "Отчёт по боту MintGlow" in update.callback_query.edits[-1]["text"]
 
 
-def test_universal_callback_routes_notify_triggers(monkeypatch):
-    calls = []
-
-    async def fake_notify(update, context, tag, extra="", kind="other"):
-        calls.append((tag, kind))
-
-    monkeypatch.setattr(bot, "notify_admin_button", fake_notify)
-
+def test_universal_callback_sends_outdated_button_to_menu():
     update = FakeUpdate("notify:payment")
     run(bot.universal_callback(update, FakeContext()))
 
-    assert calls == [("💳 ОПЛАТА", "other")]
+    assert "Кнопка устарела" in update.callback_query.edits[-1]["text"]
 
 
-def test_universal_callback_ignores_unknown_callback():
+def test_universal_callback_sends_unknown_callback_to_menu():
     update = FakeUpdate("nosuch:callback")
     run(bot.universal_callback(update, FakeContext()))
 
-    assert update.callback_query.edits == []
+    assert "Кнопка устарела" in update.callback_query.edits[-1]["text"]
 
 
 def test_universal_callback_answers_query():
@@ -423,18 +416,17 @@ def test_slot_callback_answers_long_operations(monkeypatch):
 
 
 def test_slot_callback_answers_short_operations_silently():
-    update = FakeUpdate("slot:noop")
+    update = FakeUpdate("slot:back:cats")
     run(slot_finder.slot_callback(update, FakeContext()))
 
     assert update.callback_query.answers == [None]
-    assert update.callback_query.edits == []
 
 
-def test_slot_callback_unknown_action_is_ignored():
+def test_slot_callback_unknown_action_leads_to_main_menu():
     update = FakeUpdate("slot:unknown")
     run(slot_finder.slot_callback(update, FakeContext()))
 
-    assert update.callback_query.edits == []
+    assert "Кнопка устарела" in update.callback_query.edits[-1]["text"]
 
 
 def test_slot_callback_swallows_handler_errors(monkeypatch):

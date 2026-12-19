@@ -70,15 +70,9 @@ _EPHEMERAL_KEYS = (
     "slot_master_id",
     "slot_master_name",
     "slot_tree",
-    "slot_path",
     "slot_service_id",
     "slot_service_name",
-    "slot_service_url",
-    "slot_service_booking_cb",
-    "slot_service_parent_code",
     "slot_back_to_services",
-    "slot_day",
-    "slot_selected_time",
     "slot_msrv_sid",
     "slot_msrv_back_cb",
     "slot_msrv_group",
@@ -497,11 +491,6 @@ async def universal_callback(update, context):
                 context.user_data.pop(key, None)
             await show_main_menu(update, context)
             return
-        if data == "main:menu_confirm":
-            for k in _EPHEMERAL_KEYS:
-                context.user_data.pop(k, None)
-            await show_main_menu(update, context)
-            return
         if data == "main:stats":
             if not ADMIN_ID or query.from_user.id != ADMIN_ID:
                 return
@@ -543,29 +532,12 @@ async def universal_callback(update, context):
             await promo_callback(update, context)
             return
 
-        triggers = {
-            "notify:certificate": "🎁 СЕРТИФИКАТ",
-            "notify:bonus": "💰 БАЛАНС БОНУСОВ",
-            "notify:friend": "👯 ПРИВЕДИ ПОДРУГУ",
-            "notify:review": "⭐ ОТЗЫВ",
-            "notify:payment": "💳 ОПЛАТА",
-            "notify:transfer": "🔄 ПЕРЕНОС",
-            "notify:cancel": "❌ ОТМЕНА",
-            "notify:late": "⏰ ОПОЗДАНИЕ",
-            "notify:same_day": "📅 ЗАПИСЬ ДЕНЬ В ДЕНЬ",
-            "notify:question": "✍️ ВОПРОС",
-            "notify:subscription": "📦 АБОНЕМЕНТ",
-        }
-        if data in triggers:
-            await notify_admin_button(update, context, triggers[data], kind="other")
-            return
-
-        if data.startswith("sub_calc:"):
+        if data.startswith("subs:calc:"):
             stats_store.bump("subscriptions")
             stats_store.save()
             await show_subscription_calc(update, context)
             return
-        if data.startswith("buy:"):
+        if data.startswith("subs:buy:"):
             await process_buy_subscription(update, context)
             return
         if data.startswith(("book:", "sub:", "sub2:", "srv:", "srv2:", "srv3:")):
@@ -587,7 +559,11 @@ async def universal_callback(update, context):
             await about_callback(update, context)
             return
 
-        log.warning("Неизвестный callback: %s", data)
+        # Кнопка из старого сообщения: меню уже другое. Ведём в главное,
+        # иначе нажатие выглядит как «ничего не произошло».
+        log.info("Устаревшая кнопка: %s", data)
+        text, rows = menu_views.outdated_button_screen()
+        await safe_edit(query, context, text, kb(*rows))
 
     except Exception as e:
         err_text = str(e)
@@ -773,7 +749,7 @@ async def show_service_result(
 
 async def show_subscription_calc(update, context):
     query = update.callback_query
-    service_callback = query.data.split(":", 1)[1]
+    service_callback = query.data.split(":", 2)[2]
 
     service, _parent_code, _ = find_service(service_callback)
     if not service:
@@ -790,9 +766,9 @@ async def show_subscription_calc(update, context):
 
 async def process_buy_subscription(update, context):
     query = update.callback_query
-    parts = query.data.split(":", 2)
-    count = int(parts[1])
-    service_callback = parts[2]
+    parts = query.data.split(":", 3)
+    count = int(parts[2])
+    service_callback = parts[3]
 
     service, parent_code, breadcrumb = find_service(service_callback)
     if not service:
@@ -901,14 +877,11 @@ async def about_callback(update, context):
     query = update.callback_query
     data = query.data.split(":", 1)[1]
 
-    if data == "review":
-        # Старые сообщения с кнопкой about:review перенаправляем в единый раздел бонусов.
-        await promo_callback(update, context)
-        return
-
     screen_builder = _ABOUT_SCREENS.get(data)
     if not screen_builder:
-        log.warning("Неизвестный раздел «О студии»: %s", data)
+        log.info("Устаревшая кнопка «О студии»: %s", data)
+        text, rows = menu_views.outdated_button_screen()
+        await _render(query, context, (text, rows))
         return
 
     await _render(query, context, screen_builder())

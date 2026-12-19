@@ -311,7 +311,7 @@ def service_card_screen(
 
     # У бесплатной услуги (консультации) абонемента быть не может.
     if parent_code in ABONEMENT_SECTIONS and parse_price(service.get("price", "")) > 0:
-        abon_cb = f"sub_calc:{service_callback}"
+        abon_cb = f"subs:calc:{service_callback}"
         if _fits_callback(abon_cb):
             rows.append([_btn("📦 Абонемент", abon_cb)])
     if parent_code in PREP_SECTIONS:
@@ -362,8 +362,8 @@ def subscription_screen(service: dict, service_callback: str) -> tuple[str, list
     )
 
     rows = [
-        [_btn("💬 Хочу купить 5 процедур", f"buy:5:{service_callback}")],
-        [_btn("💬 Хочу купить 10 процедур", f"buy:10:{service_callback}")],
+        [_btn("💬 Хочу купить 5 процедур", f"subs:buy:5:{service_callback}")],
+        [_btn("💬 Хочу купить 10 процедур", f"subs:buy:10:{service_callback}")],
         [_btn("◀️ К услуге", service_callback)],
         main_menu_row(),
     ]
@@ -407,7 +407,7 @@ def purchase_screen(
 
     rows = [
         [_btn("💬 Отправить администратору", url=buy_url)],
-        [_btn("◀️ К абонементу", f"sub_calc:{service_callback}")],
+        [_btn("◀️ К абонементу", f"subs:calc:{service_callback}")],
         main_menu_row(),
     ]
     return {
@@ -698,6 +698,14 @@ def faq_screen(code: str) -> tuple[str, list[Row]]:
     rows.append([_btn("◀️ К вопросам", "about:faq")])
     rows.append(main_menu_row())
     return hp("ℹ️ О студии → FAQ", text), rows
+
+
+def outdated_button_screen() -> tuple[str, list[Row]]:
+    """Ответ на кнопку из старого сообщения: меню обновилось, показываем новое."""
+    body = (
+        "🔄 Кнопка устарела — меню обновилось.\n\n" "Выберите раздел заново, ниже всё актуальное."
+    )
+    return hp("Главное меню", body), [main_menu_row()]
 
 
 def ask_screen() -> tuple[str, list[Row]]:

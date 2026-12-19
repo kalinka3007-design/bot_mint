@@ -231,7 +231,7 @@ def test_service_card_shows_abonement_and_prep_for_their_sections():
         breadcrumb="📅 Запись → Лазер",
     )
 
-    assert "sub_calc:srv:laser:0" in callbacks(rows)
+    assert "subs:calc:srv:laser:0" in callbacks(rows)
     assert "prep_srv:laser:srv:laser:0" in callbacks(rows)
 
 
@@ -251,7 +251,7 @@ def test_service_card_hides_abonement_for_free_service():
         breadcrumb="📅 Запись → Лазер",
     )
 
-    assert not any(cb and cb.startswith("sub_calc:") for cb in callbacks(rows))
+    assert not any(cb and cb.startswith("subs:calc:") for cb in callbacks(rows))
 
 
 @pytest.mark.parametrize("code", list(BOOKING))
@@ -285,8 +285,8 @@ def test_subscription_screen_offers_both_packages():
     assert "Стоимость: от 14 250 ₽" in text
     assert "Экономия: от 750 ₽" in text
     assert callbacks(rows) == [
-        "buy:5:srv:laser:0",
-        "buy:10:srv:laser:0",
+        "subs:buy:5:srv:laser:0",
+        "subs:buy:10:srv:laser:0",
         "srv:laser:0",
         "main:menu",
     ]
@@ -313,7 +313,7 @@ def test_purchase_screen_contains_total_and_admin_chat():
     assert "Стоимость: 25 500 ₽" in screen["text"]
     assert "10 процедур" in screen["extra"]
     assert "Категория: Лазер" in screen["extra"]
-    assert callbacks(screen["rows"]) == ["sub_calc:srv:laser:0", "main:menu"]
+    assert callbacks(screen["rows"]) == ["subs:calc:srv:laser:0", "main:menu"]
     assert urls(screen["rows"])
 
 

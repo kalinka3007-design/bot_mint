@@ -88,7 +88,7 @@ def _no_db(monkeypatch):
 
 def test_main_menu_callback_clears_pending_state():
     update = FakeUpdate("main:menu")
-    context = FakeContext(user_data={"slot_day": "2026-12-15", "client_name": "Анна"})
+    context = FakeContext(user_data={"slot_master_id": "1", "client_name": "Анна"})
 
     run(bot.universal_callback(update, context))
 
@@ -123,29 +123,25 @@ def test_stats_callback_shows_report_to_admin(monkeypatch):
     assert "Отчёт по боту MintGlow" in update.callback_query.edits[-1]["text"]
 
 
-def test_notify_buttons_reach_admin(monkeypatch):
-    monkeypatch.setattr(bot, "ADMIN_ID", 42)
-    monkeypatch.setitem(bot.stats, "admin_requests_other", 0)
+def test_outdated_button_leads_to_main_menu():
     update = FakeUpdate("notify:payment")
-    context = FakeContext()
 
-    run(bot.universal_callback(update, context))
+    run(bot.universal_callback(update, FakeContext()))
 
-    assert context.bot.sent[-1]["chat_id"] == 42
-    assert "💳 ОПЛАТА" in context.bot.sent[-1]["text"]
-    assert "/reply 1 <текст>" in context.bot.sent[-1]["text"]
-    assert "текст уйдёт клиенту" in context.bot.sent[-1]["text"]
-    assert bot.stats["admin_requests_other"] == 1
+    assert "Кнопка устарела" in update.callback_query.edits[-1]["text"]
+    assert (
+        update.callback_query.edits[-1]["markup"].inline_keyboard[-1][0].text == "🏠 Главное меню"
+    )
 
 
 def test_unknown_callback_is_logged_and_not_crashing(caplog):
     update = FakeUpdate("nonsense:1")
 
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.INFO):
         run(bot.universal_callback(update, FakeContext()))
 
-    assert "Неизвестный callback" in caplog.text
-    assert update.callback_query.edits == []
+    assert "Устаревшая кнопка" in caplog.text
+    assert "Кнопка устарела" in update.callback_query.edits[-1]["text"]
 
 
 def test_callback_error_is_reported_to_admin(monkeypatch):
@@ -265,7 +261,7 @@ def test_virtual_service_is_handed_to_slot_finder(monkeypatch):
 
 
 def test_subscription_calc_unknown_service():
-    update = FakeUpdate("sub_calc:unknown:1")
+    update = FakeUpdate("subs:calc:unknown:1")
 
     run(bot.show_subscription_calc(update, FakeContext()))
 
@@ -274,10 +270,10 @@ def test_subscription_calc_unknown_service():
 
 def test_subscription_calc_shows_screen(monkeypatch):
     monkeypatch.setitem(bot.stats, "subscriptions", 0)
-    update = FakeUpdate("sub_calc:srv:laser:0:0")  # заведомо нерабочий путь услуги
+    update = FakeUpdate("subs:calc:srv:laser:0:0")  # заведомо нерабочий путь услуги
 
     service_callback = "srv:depilation:0"
-    update = FakeUpdate(f"sub_calc:{service_callback}")
+    update = FakeUpdate(f"subs:calc:{service_callback}")
 
     run(bot.universal_callback(update, FakeContext()))
 
@@ -287,7 +283,7 @@ def test_subscription_calc_shows_screen(monkeypatch):
 
 def test_buy_subscription_notifies_admin(monkeypatch):
     monkeypatch.setattr(bot, "ADMIN_ID", 42)
-    update = FakeUpdate("buy:5:srv:depilation:0")
+    update = FakeUpdate("subs:buy:5:srv:depilation:0")
     context = FakeContext()
 
     run(bot.process_buy_subscription(update, context))
@@ -308,14 +304,14 @@ def test_about_review_redirects_to_promo():
     assert update.callback_query.edits
 
 
-def test_about_unknown_section_is_logged(caplog):
+def test_about_unknown_section_leads_to_main_menu(caplog):
     update = FakeUpdate("about:nope")
 
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.INFO):
         run(bot.about_callback(update, FakeContext()))
 
-    assert "Неизвестный раздел" in caplog.text
-    assert update.callback_query.edits == []
+    assert "Устаревшая кнопка" in caplog.text
+    assert "Кнопка устарела" in update.callback_query.edits[-1]["text"]
 
 
 def test_master_card_and_unknown_master():

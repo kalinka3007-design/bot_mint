@@ -12,6 +12,7 @@ from telegram import InlineKeyboardButton, Update
 from telegram.ext import ContextTypes
 
 import admin_notify
+import menu_views
 import slot_views
 import stats_store
 from booking_flow import (
@@ -67,15 +68,9 @@ def _clear_master_state(user_data: dict):
         "slot_master_id",
         "slot_master_name",
         "slot_tree",
-        "slot_path",
         "slot_service_id",
         "slot_service_name",
-        "slot_service_url",
-        "slot_service_booking_cb",
-        "slot_service_parent_code",
         "slot_back_to_services",
-        "slot_day",
-        "slot_selected_time",
     ):
         user_data.pop(k, None)
 
@@ -460,15 +455,9 @@ async def slot_choose_master(update: Update, context: ContextTypes.DEFAULT_TYPE)
     context.user_data["slot_master_id"] = mid
     context.user_data["slot_master_name"] = name
     for k in (
-        "slot_path",
         "slot_service_id",
         "slot_service_name",
-        "slot_service_url",
-        "slot_service_booking_cb",
-        "slot_service_parent_code",
         "slot_back_to_services",
-        "slot_day",
-        "slot_selected_time",
     ):
         context.user_data.pop(k, None)
     _clear_4h_state(context.user_data)
@@ -490,7 +479,6 @@ async def slot_choose_master(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
 
     context.user_data["slot_tree"] = filtered
-    context.user_data["slot_path"] = []
     await _render_categories(update, context)
 
 
@@ -519,7 +507,6 @@ async def slot_show_category(update: Update, context: ContextTypes.DEFAULT_TYPE)
     stats_store.bump_category(code)
     stats_store.save()
 
-    context.user_data["slot_path"] = [code]
     await _render_screen(
         q,
         context,
@@ -541,7 +528,6 @@ async def slot_show_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _render_categories(update, context)
         return
 
-    context.user_data["slot_path"] = [parent_code, sub_code]
     name = context.user_data.get("slot_master_name")
 
     if "sub" in sub:
@@ -576,7 +562,6 @@ async def slot_show_sub2(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _render_categories(update, context)
         return
 
-    context.user_data["slot_path"] = [parent_code, sub_code, sub2_code]
     await _render_services(
         update,
         context,
@@ -708,9 +693,6 @@ async def slot_msrv_choose_master(update: Update, context: ContextTypes.DEFAULT_
     context.user_data["slot_master_name"] = name
     context.user_data["slot_service_id"] = sid
     context.user_data["slot_service_name"] = service["name"]
-    context.user_data["slot_service_url"] = service.get("url", "")
-    context.user_data["slot_service_booking_cb"] = booking_cb
-    context.user_data["slot_service_parent_code"] = parent_code
     context.user_data["slot_back_to_services"] = "slot:msrv_back"
 
     await _render_dates_from_state(q, context)
@@ -744,18 +726,9 @@ async def slot_choose_service(update: Update, context: ContextTypes.DEFAULT_TYPE
     stats_store.bump("funnel.service")
     stats_store.save()
 
-    path = SERVICE_PATH.get(sid)
-    booking_cb = path[0] if path else None
-    parent_code = path[1] if path else None
-
     context.user_data["slot_service_id"] = sid
     context.user_data["slot_service_name"] = service["name"]
-    context.user_data["slot_service_url"] = service.get("url", "")
-    context.user_data["slot_service_booking_cb"] = booking_cb
-    context.user_data["slot_service_parent_code"] = parent_code
     context.user_data["slot_back_to_services"] = back_cb
-    context.user_data["slot_service_time"] = service.get("duration")
-    context.user_data["slot_service_price"] = service.get("price", "")
 
     await _render_dates_from_state(q, context)
 
@@ -894,8 +867,6 @@ async def slot_show_times(update: Update, context: ContextTypes.DEFAULT_TYPE):
     stats_store.bump("funnel.times_shown")
     stats_store.save()
 
-    context.user_data["slot_day"] = ds
-
     await _render_screen(
         q,
         context,
@@ -949,9 +920,6 @@ async def slot_choose_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     stats_store.bump("funnel.time_clicked")
     stats_store.save()
-
-    context.user_data["slot_selected_time"] = t
-    context.user_data["slot_day"] = ds
 
     try:
         duration_minutes = await _get_service_duration_minutes(mid, sid)
@@ -1025,8 +993,6 @@ async def slot_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if data == "slot:msrv_back":
             await _msrv_back_render(update, context)
             return
-        if data == "slot:noop":
-            return
         if data == "slot:4h_back:list":
             await slot_4h_back_list(update, context)
             return
@@ -1073,7 +1039,11 @@ async def slot_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await slot_show_times(update, context)
             return
 
-        log.warning("unknown slot callback: %s", data)
+        # Кнопка из старого сообщения: меню уже другое. Ведём в главное,
+        # иначе нажатие выглядит как «ничего не произошло».
+        log.info("Устаревшая кнопка записи: %s", data)
+        text, rows = menu_views.outdated_button_screen()
+        await safe_edit(q, context, text, kb(*rows))
     except Exception as e:
         log.exception("slot callback error %s: %s", data, e)
 

@@ -458,7 +458,7 @@ def prep_and_abonement_rows(service_id: str) -> list[Row]:
         return rows
     booking_cb, parent_code = path
     if parent_code in ABONEMENT_SECTIONS:
-        callback_data = f"sub_calc:{booking_cb}"
+        callback_data = f"subs:calc:{booking_cb}"
         if _fits_callback(callback_data):
             rows.append([_btn("📦 Абонемент", callback_data)])
     if parent_code in PREP_SECTIONS:

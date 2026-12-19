@@ -426,7 +426,6 @@ def test_show_times_sets_day_and_lists_slots(monkeypatch):
 
     run(slot_finder.slot_show_times(update, context))
 
-    assert context.user_data["slot_day"] == "2026-12-20"
     assert "Выберите удобное время:" in edited_text(update)
     assert bumps == ["funnel.times_shown"]
 
@@ -485,7 +484,7 @@ def test_show_times_with_broken_date_returns_to_masters(monkeypatch):
 
 
 def render_dates(days, had_error=False, back_cb="slot:back:masters"):
-    query = FakeQuery("slot:noop")
+    query = FakeQuery("slot:back:dates")
     context = FakeContext()
     run(
         slot_finder._render_dates(
@@ -569,8 +568,6 @@ def choose_time(monkeypatch, duration=30, user_data=None):
 def test_choose_time_builds_booking_with_duration(monkeypatch):
     update, context, asked = choose_time(monkeypatch, duration=45)
 
-    assert context.user_data["slot_selected_time"] == "10:00"
-    assert context.user_data["slot_day"] == "2026-12-20"
     assert len(asked) == 1
     bookings, kind = asked[0]
     assert kind == "regular"
