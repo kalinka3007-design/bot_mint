@@ -62,16 +62,70 @@ stats: dict[str, Any] = {
         "dates_shown": 0,
         "times_shown": 0,
         "time_clicked": 0,
+        "time_taken": 0,
         "no_slots_30days": 0,
         "4hands_used": 0,
         "4hands_completed": 0,
     },
+    "screen_entries": {},
+    "screen_flows": {},
     "categories": {},
     "admin_requests_booking": 0,
     "admin_requests_other": 0,
     "subscriptions": 0,
     "started_at": datetime.datetime.now(MSK),
 }
+
+
+# Экраны, между которыми считаем переходы. Порядок — это шаги воронки:
+# по нему видно, ушёл человек дальше, вернулся назад или ушёл в меню.
+SCREEN_TITLES: dict[str, str] = {
+    "menu": "Главное меню",
+    "booking_choice": "Развилка «Записаться»",
+    "sections": "Выбор раздела услуг",
+    "category": "Услуги раздела",
+    "sub": "Подраздел услуг",
+    "service_card": "Карточка услуги",
+    "masters": "Выбор мастера",
+    "cats": "Тип услуги у мастера",
+    "subs": "Подраздел у мастера",
+    "services": "Список услуг мастера",
+    "masters_for_service": "Мастера для услуги",
+    "dates": "Календарь дат",
+    "times": "Выбор времени",
+    "contacts": "Ввод контактов",
+    "result": "Итог записи",
+    "4h_list": "4 руки — свободные окна",
+    "4h_confirm": "4 руки — подтверждение",
+    "abonement": "Абонемент",
+    "price": "Прайс-лист",
+    "promo": "Акции",
+    "prep": "Подготовка к эпиляции",
+    "after": "Уход после эпиляции",
+    "about": "О студии",
+    "faq": "Вопросы и ответы",
+}
+
+SCREEN_STEPS: dict[str, int] = {
+    "menu": 0,
+    "booking_choice": 1,
+    "sections": 2,
+    "category": 3,
+    "sub": 3,
+    "service_card": 4,
+    "masters": 2,
+    "cats": 2,
+    "subs": 3,
+    "services": 4,
+    "masters_for_service": 3,
+    "dates": 5,
+    "times": 6,
+    "contacts": 7,
+    "result": 8,
+}
+
+# Экраны, которые показываем в отчёте: там чаще всего бросают запись.
+REPORT_SCREENS = ("dates", "times", "contacts", "services", "masters_for_service")
 
 
 def _connect():
@@ -138,6 +192,16 @@ def _apply_saved(saved: dict[str, Any]) -> None:
             if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
                 stats["funnel"][key] = value
 
+    for key in ("screen_entries", "screen_flows"):
+        saved_counts = saved.get(key)
+        if not isinstance(saved_counts, dict):
+            continue
+        stats[key] = {
+            str(name): value
+            for name, value in saved_counts.items()
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0
+        }
+
     saved_categories = saved.get("categories")
     if isinstance(saved_categories, dict):
         stats["categories"] = {
@@ -164,6 +228,71 @@ def bump(path: str, by: int = 1) -> None:
                 obj[part] = {}
             obj = obj[part]
         obj[parts[-1]] = obj.get(parts[-1], 0) + by
+
+
+def track_screen(user_data, name: str) -> None:
+    """Считает вход на экран и переход с предыдущего экрана.
+
+    user_data — хранилище диалога: в нём запоминается, где человек сейчас.
+    Один и тот же экран подряд не считается новым входом.
+    """
+    if not name or name not in SCREEN_TITLES:
+        return
+    if not hasattr(user_data, "get"):
+        return
+
+    previous = user_data.get("funnel_screen")
+    if previous == name:
+        return
+
+    user_data["funnel_screen"] = name
+
+    with _STATS_LOCK:
+        entries = stats["screen_entries"]
+        entries[name] = entries.get(name, 0) + 1
+        if previous in SCREEN_TITLES:
+            flows = stats["screen_flows"]
+            key = f"{previous}>{name}"
+            flows[key] = flows.get(key, 0) + 1
+
+    save()
+
+
+def format_screen_flow() -> str:
+    """Строки отчёта: где пришли, куда ушли и сколько застряло на экране."""
+    entries = stats["screen_entries"]
+    flows = stats["screen_flows"]
+
+    lines: list[str] = []
+
+    for name in REPORT_SCREENS:
+        entered = entries.get(name, 0)
+        if not entered:
+            continue
+
+        forward = back = menu = other = 0
+        step = SCREEN_STEPS.get(name, 0)
+
+        for key, count in flows.items():
+            source, _, target = key.partition(">")
+            if source != name:
+                continue
+            if target == "menu":
+                menu += count
+            elif SCREEN_STEPS.get(target, step) > step:
+                forward += count
+            elif SCREEN_STEPS.get(target, step) < step:
+                back += count
+            else:
+                other += count
+
+        stuck = max(entered - forward - back - menu - other, 0)
+        lines.append(
+            f"• {SCREEN_TITLES.get(name, name)}: пришли {entered} · дальше {forward}"
+            f" · назад {back} · в меню {menu} · остались {stuck}"
+        )
+
+    return "\n".join(lines) if lines else "— данных пока нет"
 
 
 def bump_category(code: str, by: int = 1) -> None:
@@ -315,6 +444,8 @@ def reset() -> None:
         stats["clicks"] = 0
         for key in stats["funnel"]:
             stats["funnel"][key] = 0
+        stats["screen_entries"] = {}
+        stats["screen_flows"] = {}
         stats["categories"] = {}
         stats["admin_requests_booking"] = 0
         stats["admin_requests_other"] = 0

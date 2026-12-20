@@ -8,12 +8,15 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta, timezone
 
 from slot_logic import _plural_bookings
 
 MAX_SERVICE_DURATION_MINUTES = 1440
 MIN_SERVICE_DURATION_MINUTES = 1
+
+# Москва: администратор сравнивает время напоминания с журналом DiKidi.
+_MSK = timezone(timedelta(hours=3))
 
 
 def parse_booking_contact_message(value: str) -> tuple[str | None, str | None]:
@@ -228,6 +231,92 @@ def outcome_message(operation, phone: str) -> str:
         "\nПожалуйста, напишите администратору. "
         "Перед повторной попыткой нужно проверить журнал записей."
     )
+    return "\n".join(lines)
+
+
+def needs_escalation(results: list[dict]) -> bool:
+    """Нужно ли напоминать администратору о заявке.
+
+    Отказ DiKidi — это не потерянная запись: клиент уже получил ответ, а время
+    не заблокировано. Напоминание нужно там, где итог неизвестен: ошибка сети
+    или несохранённый журнал.
+    """
+    if not results:
+        return True
+    return any(not item.get("rejected") for item in results)
+
+
+def _escalation_lines(attempt: dict) -> list[str]:
+    """Строки «дата в время — мастер, услуга» по сохранённым результатам."""
+    results = attempt.get("results") or []
+    bookings = (attempt.get("payload") or {}).get("bookings") or []
+
+    lines: list[str] = []
+
+    for item in results:
+        if not isinstance(item, dict):
+            continue
+        day = str(item.get("date", ""))
+        time_text = str(item.get("time", ""))[:5]
+        try:
+            day_text = date.fromisoformat(day).strftime("%d.%m.%Y")
+        except ValueError:
+            day_text = day
+        master = str(item.get("master_name") or "")
+        service = str(item.get("service_name") or "")
+        mark = "✅" if item.get("success") else "❌"
+        lines.append(f"{mark} {day_text} в {time_text} — {master}, {service}")
+
+    if lines:
+        return lines
+
+    # Журнал не сохранился: восстанавливаем хотя бы дату и время из заявки.
+    for item in bookings:
+        if not isinstance(item, dict):
+            continue
+        day = str(item.get("date", ""))
+        time_text = str(item.get("time", ""))[:5]
+        try:
+            day_text = date.fromisoformat(day).strftime("%d.%m.%Y")
+        except ValueError:
+            day_text = day
+        lines.append(f"• {day_text} в {time_text}")
+
+    return lines
+
+
+def escalation_message(attempt: dict) -> str:
+    """Напоминание администратору о заявке, которая так и не проверена."""
+    attempt_id = str(attempt.get("attempt_id", ""))
+    user_id = attempt.get("user_id")
+    finished_at = attempt.get("finished_at")
+
+    when = ""
+    if finished_at is not None:
+        try:
+            when = finished_at.astimezone(_MSK).strftime("%d.%m в %H:%M")
+        except (AttributeError, ValueError, OverflowError):
+            when = ""
+
+    lines = [
+        "🔔 НАПОМИНАНИЕ: запись так и не проверена",
+        "",
+        "Первое уведомление осталось без ответа, а заявка всё ещё "
+        "«требует проверки». Проверьте журнал DiKidi на эту дату:",
+        "• если запись создалась — оставьте её и отметьте уведомление;",
+        "• если записи нет — запишите клиента заново и напишите ему.",
+        "",
+        f"ID операции: {attempt_id}" + (f" (с {when} МСК)" if when else ""),
+        f"👤 Telegram ID: {user_id if user_id is not None else '—'}",
+    ]
+
+    records = _escalation_lines(attempt)
+    if records:
+        lines.append("")
+        lines.extend(records)
+    else:
+        lines.extend(["", "Деталей в журнале нет: результат не сохранился."])
+
     return "\n".join(lines)
 
 

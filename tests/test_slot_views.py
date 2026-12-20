@@ -453,7 +453,7 @@ def test_dates_screen_reports_missing_slots():
 
     assert state == "empty"
     assert "На ближайшие 30 дней свободных окон нет." in text
-    assert callbacks(rows)[0] == "slot:back:masters"
+    assert callbacks(rows)[0] == "slot:om"
 
 
 def test_dates_screen_uses_msrv_navigation_for_service_branch():
@@ -617,3 +617,73 @@ def test_four_hands_no_options_deeplink_variant():
     assert "На ближайшие 37 дней" in text
     assert "💬 Написать администратору" in labels(rows)
     assert "slot:back" not in " ".join(callbacks(rows))
+
+
+# ==============================================
+# ВРЕМЯ ЗАНЯЛИ, ДРУГОЙ МАСТЕР, ДАТА В КРОШКЕ
+# ==============================================
+
+
+def times_screen_params(**overrides):
+    params = {
+        "slots": [time(10, 0), time(11, 30)],
+        "day": date(2026, 12, 20),
+        "date_str": "2026-12-20",
+        "master_name": "Алла",
+        "service_name": "Лазерная эпиляция",
+        "service_id": "21047026",
+    }
+    params.update(overrides)
+    return params
+
+
+def test_times_screen_shows_day_in_breadcrumb():
+    text, _rows = slot_views.times_screen(**times_screen_params())
+
+    assert "📅 Запись → Алла → Лазерная эпиляция → 20.12" in text
+
+
+def test_time_taken_screen_offers_remaining_times():
+    text, rows = slot_views.time_taken_screen(
+        day=date(2026, 12, 20),
+        date_str="2026-12-20",
+        time_text="10:00",
+        times=["11:30", "12:00"],
+        master_name="Алла",
+        service_name="Лазерная эпиляция",
+    )
+
+    assert "Время 10:00 только что заняли" in text
+    assert "20.12" in text
+    assert callbacks(rows)[:2] == [
+        "slot:time:2026-12-20:11:30",
+        "slot:time:2026-12-20:12:00",
+    ]
+    assert "slot:back:dates" in callbacks(rows)
+
+
+def test_time_taken_screen_without_alternatives_offers_other_day():
+    text, rows = slot_views.time_taken_screen(
+        day=date(2026, 12, 20),
+        date_str="2026-12-20",
+        time_text="10:00",
+        times=[],
+        master_name="Алла",
+        service_name="Лазерная эпиляция",
+    )
+
+    assert "свободных окон больше не осталось" in text
+    assert "slot:time:" not in " ".join(callbacks(rows))
+    assert "slot:back:dates" in callbacks(rows)
+
+
+def test_other_masters_screen_hides_current_master():
+    service = {"name": "Лазерная эпиляция", "price": "2 000 ₽"}
+    text, rows = slot_views.other_masters_screen(
+        service,
+        {"1": "Алла", "2": "Мария"},
+        current_master_id="1",
+    )
+
+    assert "Другой мастер" in text
+    assert callbacks(rows) == ["slot:om:2", "slot:back:dates", "main:menu"]

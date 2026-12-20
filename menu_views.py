@@ -16,7 +16,6 @@ from content import (
     ADDRESS_TEXT,
     AFTER_TEXTS,
     BOOKING,
-    DIKIDI_URL,
     FAQ_TEXTS,
     MASTERS,
     PHONE_DISPLAY,
@@ -653,9 +652,9 @@ def about_reviews_screen() -> tuple[str, list[Row]]:
     return hp("ℹ️ О студии → Отзывы клиентов", body), rows
 
 
-def master_card_screen(master: dict) -> tuple[str, list[Row]]:
+def master_card_screen(code: str, master: dict) -> tuple[str, list[Row]]:
     rows = [
-        [_btn("📅 Записаться", url=DIKIDI_URL)],
+        [_btn("📅 Записаться", f"mb:{code}")],
         [_btn("◀️ К мастерам", "about:masters")],
         main_menu_row(),
     ]

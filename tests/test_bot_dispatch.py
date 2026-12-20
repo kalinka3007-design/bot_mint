@@ -92,7 +92,10 @@ def test_main_menu_callback_clears_pending_state():
 
     run(bot.universal_callback(update, context))
 
-    assert context.user_data == {}
+    # Висящее состояние снято; остался только след текущего экрана.
+    assert "slot_master_id" not in context.user_data
+    assert "client_name" not in context.user_data
+    assert context.user_data.get("funnel_screen") == "menu"
     assert update.callback_query.edits[-1]["text"] == bot.MAIN_TEXT
 
 
@@ -102,7 +105,7 @@ def test_booking_cancel_callback_clears_pending_state():
 
     run(bot.universal_callback(update, context))
 
-    assert context.user_data == {}
+    assert "pending_bookings" not in context.user_data
 
 
 def test_stats_callback_ignores_strangers(monkeypatch):
@@ -322,6 +325,42 @@ def test_master_card_and_unknown_master():
     unknown = FakeUpdate("master:nobody")
     run(bot.master_callback(unknown, FakeContext()))
     assert "Мастер не найден" in unknown.callback_query.edits[-1]["text"]
+
+
+def test_master_card_book_button_opens_booking(monkeypatch):
+    """«📅 Записаться» в карточке мастера ведёт внутрь бота, а не в DiKidi."""
+    called = []
+
+    async def fake_open(update, context, match):
+        called.append(match)
+
+    monkeypatch.setattr(bot, "open_master_booking", fake_open)
+
+    update = FakeUpdate("mb:alla")
+    run(bot.book_master_callback(update, FakeContext()))
+
+    assert called == ["алла"]
+
+
+def test_master_card_book_button_for_unknown_master():
+    update = FakeUpdate("mb:nobody")
+
+    run(bot.book_master_callback(update, FakeContext()))
+
+    assert "Мастер не найден" in update.callback_query.edits[-1]["text"]
+
+
+def test_book_master_callback_is_routed_by_dispatcher(monkeypatch):
+    called = []
+
+    async def fake_open(update, context, match):
+        called.append(match)
+
+    monkeypatch.setattr(bot, "open_master_booking", fake_open)
+
+    run(bot.universal_callback(FakeUpdate("mb:rimma"), FakeContext()))
+
+    assert called == ["римма"]
 
 
 def test_faq_screen():

@@ -35,6 +35,15 @@ ALTER TABLE booking_attempts
 ALTER TABLE booking_attempts
     ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'telegram';
 
+-- Когда администратору напомнили о непроверенной заявке. Повтор не нужен:
+-- напоминание должно уходить один раз, а не каждую минуту.
+ALTER TABLE booking_attempts
+    ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_booking_attempts_escalation
+    ON booking_attempts (finished_at)
+    WHERE status = 'uncertain' AND escalated_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS booking_slot_locks (
     id BIGSERIAL PRIMARY KEY,
     attempt_id TEXT NOT NULL
@@ -500,6 +509,74 @@ def finish_attempt(
             )
 
 
+def get_escalation_candidates(
+    min_age_minutes: int = 60,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """Заявки, которые остались «требует проверки» и о них ещё не напоминали."""
+    if (
+        not isinstance(min_age_minutes, int)
+        or isinstance(min_age_minutes, bool)
+        or min_age_minutes < 0
+    ):
+        raise ValueError("Некорректный возраст заявки для напоминания")
+
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+        raise ValueError("Некорректный лимит напоминаний")
+
+    init_db()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT attempt_id, user_id, payload, results, finished_at
+            FROM booking_attempts
+            WHERE status = 'uncertain'
+              AND finished_at IS NOT NULL
+              AND finished_at <= NOW() - make_interval(mins => %s)
+              AND escalated_at IS NULL
+            ORDER BY finished_at
+            LIMIT %s
+            """,
+            (min_age_minutes, limit),
+        ).fetchall()
+
+    return [
+        {
+            "attempt_id": str(row[0]),
+            "user_id": int(row[1]) if row[1] is not None else None,
+            "payload": row[2] if isinstance(row[2], dict) else {},
+            "results": row[3] if isinstance(row[3], list) else [],
+            "finished_at": row[4],
+        }
+        for row in rows
+    ]
+
+
+def mark_escalated(attempt_ids: list[str]) -> int:
+    """Помечает, что о заявках администратору напомнили."""
+    ids = [str(x) for x in attempt_ids if str(x).strip()]
+
+    if not ids:
+        return 0
+
+    init_db()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            UPDATE booking_attempts
+            SET escalated_at = NOW()
+            WHERE attempt_id = ANY(%s)
+              AND escalated_at IS NULL
+            RETURNING attempt_id
+            """,
+            (ids,),
+        ).fetchall()
+
+    return len(rows)
+
+
 def get_reconciliation_candidates(limit: int = 500) -> list[dict[str, Any]]:
     """Возвращает подтверждённые блокировки с известным ID записи DiKidi."""
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 5000:
@@ -630,7 +707,11 @@ def confirm_uncertain_lock(
 
 
 def release_uncertain_locks(attempt_id: str) -> int:
-    """Снимает блокировки заявки, которой в журнале DiKidi точно нет."""
+    """Снимает блокировки заявки, которой в журнале DiKidi точно нет.
+
+    Итог уже известен: записи нет. Напоминать администратору не о чем,
+    поэтому заявка сразу помечается разобранной.
+    """
     init_db()
 
     with _connect() as conn:
@@ -643,6 +724,15 @@ def release_uncertain_locks(attempt_id: str) -> int:
             """,
             (attempt_id,),
         ).fetchall()
+
+        conn.execute(
+            """
+            UPDATE booking_attempts
+            SET escalated_at = COALESCE(escalated_at, NOW())
+            WHERE attempt_id = %s
+            """,
+            (attempt_id,),
+        )
 
     return len(rows)
 

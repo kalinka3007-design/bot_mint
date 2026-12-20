@@ -362,6 +362,7 @@ def _4h_list_screen(context) -> tuple[str, list]:
 
 
 async def _render_4h_list(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    stats_store.track_screen(context.user_data, "4h_list")
     await _render_screen(update.callback_query, context, _4h_list_screen(context))
 
 
@@ -397,6 +398,7 @@ async def _render_4h_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if not option:
         await _render_4h_list(update, context)
         return
+    stats_store.track_screen(context.user_data, "4h_confirm")
     await _render_screen(
         update.callback_query,
         context,
@@ -438,6 +440,7 @@ async def slot_show_masters(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _render_screen(q, context, slot_views.masters_error_screen())
         return
     context.user_data["slot_masters"] = dict(_sort_masters(masters))
+    stats_store.track_screen(context.user_data, "masters")
     await _render_screen(q, context, slot_views.masters_screen(context.user_data["slot_masters"]))
 
 
@@ -451,6 +454,55 @@ async def slot_choose_master(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     stats_store.bump("funnel.master")
     stats_store.save()
+
+    await _open_master_tree(update, context, mid, name)
+
+
+def _normalize_master_name(value: str) -> str:
+    """«Третяк Алёна» → «третяк алена»: сравниваем без ё и регистра."""
+    return str(value or "").strip().lower().replace("ё", "е")
+
+
+async def open_master_booking(update: Update, context: ContextTypes.DEFAULT_TYPE, match: str):
+    """Запись к мастеру из карточки «Наши мастера»: сразу его услуги.
+
+    match — часть имени мастера из карточки: он же есть в DiKidi.
+    Если мастера не нашли, показываем общий список — запись не должна
+    упираться в тупик.
+    """
+    q = update.callback_query
+    wanted = _normalize_master_name(match)
+
+    try:
+        masters = await dikidi.get_masters()
+    except DikidiError as e:
+        log.warning("master card %s: %s", match, e)
+        await _render_screen(q, context, slot_views.masters_error_screen())
+        return
+
+    mid = next(
+        (mid for mid, name in masters.items() if wanted and wanted in _normalize_master_name(name)),
+        None,
+    )
+    if mid is None:
+        await slot_show_masters(update, context)
+        return
+
+    context.user_data["slot_masters"] = dict(_sort_masters(masters))
+    stats_store.bump("funnel.master")
+    stats_store.save()
+
+    await _open_master_tree(update, context, mid, masters[mid])
+
+
+async def _open_master_tree(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    mid: str,
+    name: str,
+):
+    """Показывает категории услуг выбранного мастера."""
+    q = update.callback_query
 
     context.user_data["slot_master_id"] = mid
     context.user_data["slot_master_name"] = name
@@ -482,11 +534,89 @@ async def slot_choose_master(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await _render_categories(update, context)
 
 
+async def slot_other_masters(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """«Другой мастер» на экране дат: мастера, которые делают ту же услугу."""
+    q = update.callback_query
+    sid = context.user_data.get("slot_service_id")
+    service = SERVICE_BY_ID.get(sid or "")
+    if not sid or not service:
+        await _render_screen(q, context, slot_views.stale_session_screen())
+        return
+
+    group_code = (SERVICE_PATH.get(sid) or (None, None))[1]
+    current_mid = str(context.user_data.get("slot_master_id", ""))
+    masters = await _masters_for_service(sid, group_code=group_code)
+    others = {mid: name for mid, name in masters.items() if str(mid) != current_mid}
+
+    if not others:
+        await _render_screen(
+            q,
+            context,
+            slot_views.main_menu_only_screen(
+                f"⚠️ Других мастеров на «{service['name']}» сейчас нет."
+            ),
+        )
+        return
+
+    sorted_masters = dict(_sort_masters(others))
+    context.user_data["slot_om_masters"] = sorted_masters
+
+    stats_store.track_screen(context.user_data, "masters_for_service")
+    await _render_screen(
+        q,
+        context,
+        slot_views.other_masters_screen(
+            service,
+            sorted_masters,
+            context.user_data.get("slot_master_id", ""),
+        ),
+    )
+
+
+async def slot_pick_other_master(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Выбор другого мастера: услуга остаётся, дальше снова даты."""
+    q = update.callback_query
+    mid = q.data.split(":", 2)[2]
+    sid = context.user_data.get("slot_service_id")
+
+    if not sid:
+        await _render_screen(q, context, slot_views.stale_session_screen())
+        return
+
+    name = context.user_data.get("slot_om_masters", {}).get(mid)
+    if not name:
+        await slot_other_masters(update, context)
+        return
+
+    # Возврат «◀️ К услугам» должен показывать услуги нового мастера.
+    try:
+        dikidi_cats = await dikidi.get_service_categories(mid)
+    except DikidiError as e:
+        log.warning("other master cats %s: %s", mid, e)
+        await _render_screen(q, context, slot_views.categories_error_screen(mid))
+        return
+
+    dikidi_ids: set[str] = set()
+    for cat in dikidi_cats.values():
+        dikidi_ids.update(cat["services"].keys())
+
+    tree = _filter_booking(BOOKING, dikidi_ids)
+    if tree:
+        context.user_data["slot_tree"] = tree
+
+    context.user_data["slot_master_id"] = mid
+    context.user_data["slot_master_name"] = name
+    context.user_data.pop("slot_om_masters", None)
+
+    await _render_dates_from_state(q, context)
+
+
 async def _render_categories(update: Update, context: ContextTypes.DEFAULT_TYPE):
     tree = context.user_data.get("slot_tree")
     if not tree:
         await slot_show_masters(update, context)
         return
+    stats_store.track_screen(context.user_data, "cats")
     await _render_screen(
         update.callback_query,
         context,
@@ -507,6 +637,7 @@ async def slot_show_category(update: Update, context: ContextTypes.DEFAULT_TYPE)
     stats_store.bump_category(code)
     stats_store.save()
 
+    stats_store.track_screen(context.user_data, "subs" if "sub" in cat else "services")
     await _render_screen(
         q,
         context,
@@ -531,6 +662,7 @@ async def slot_show_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = context.user_data.get("slot_master_name")
 
     if "sub" in sub:
+        stats_store.track_screen(context.user_data, "subs")
         await _render_screen(
             q,
             context,
@@ -583,6 +715,7 @@ async def _render_services(
     breadcrumb="",
     description=None,
 ):
+    stats_store.track_screen(context.user_data, "services")
     await _render_screen(
         update.callback_query,
         context,
@@ -634,6 +767,7 @@ async def slot_show_masters_for_service(update: Update, context: ContextTypes.DE
     sorted_masters = dict(_sort_masters(filtered))
     context.user_data["slot_msrv_masters"] = sorted_masters
 
+    stats_store.track_screen(context.user_data, "masters_for_service")
     await _render_screen(
         q,
         context,
@@ -659,6 +793,7 @@ async def _msrv_back_render(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["slot_msrv_masters"] = sorted_masters
     back_cb = context.user_data.get("slot_msrv_back_cb") or "main:booking"
 
+    stats_store.track_screen(context.user_data, "masters_for_service")
     await _render_screen(
         q,
         context,
@@ -776,6 +911,7 @@ async def _render_dates(
 
     stats_store.bump("funnel.dates_shown")
     stats_store.save()
+    stats_store.track_screen(context.user_data, "dates")
 
     state, text, rows = slot_views.dates_screen(
         days=days,
@@ -852,7 +988,7 @@ async def slot_show_times(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _render_screen(
             q,
             context,
-            slot_views.times_unavailable_screen(ds, master_name=mname, service_name=sname),
+            slot_views.times_unavailable_screen(ds, day=day, master_name=mname, service_name=sname),
         )
         return
 
@@ -866,6 +1002,7 @@ async def slot_show_times(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     stats_store.bump("funnel.times_shown")
     stats_store.save()
+    stats_store.track_screen(context.user_data, "times")
 
     await _render_screen(
         q,
@@ -905,7 +1042,7 @@ async def slot_choose_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     ds, t = parts[2], parts[3] + ":" + parts[4]
     try:
-        date.fromisoformat(ds)  # только для валидации формата
+        day = date.fromisoformat(ds)
     except ValueError:
         await slot_show_masters(update, context)
         return
@@ -920,6 +1057,35 @@ async def slot_choose_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     stats_store.bump("funnel.time_clicked")
     stats_store.save()
+
+    # Кэш окон живёт минуты: за это время выбранное время могли занять.
+    # Проверяем до сбора контактов, чтобы не просить их впустую.
+    try:
+        fresh = await dikidi.available_slots(sid, mid, day, use_cache=False)
+    except DikidiError as e:
+        # Проверить не удалось — не мешаем записи, конфликт поймает защита.
+        log.warning("recheck time %s %s: %s", ds, t, e)
+        fresh = None
+
+    if fresh is not None:
+        fresh_times = [slot.strftime("%H:%M") for slot in fresh]
+        if t not in fresh_times:
+            stats_store.bump("funnel.time_taken")
+            stats_store.save()
+            stats_store.track_screen(context.user_data, "times")
+            await _render_screen(
+                q,
+                context,
+                slot_views.time_taken_screen(
+                    day=day,
+                    date_str=ds,
+                    time_text=t,
+                    times=fresh_times,
+                    master_name=mname,
+                    service_name=sname,
+                ),
+            )
+            return
 
     try:
         duration_minutes = await _get_service_duration_minutes(mid, sid)
@@ -960,6 +1126,7 @@ async def slot_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     long_ops = (
         data in ("slot:start", "slot:back:dates")
+        or data.startswith("slot:time:")
         or data.startswith("slot:4h_start:")
         or data.startswith("slot:4h_pick:")
         or data.startswith("slot:4h_book")
@@ -992,6 +1159,12 @@ async def slot_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         if data == "slot:msrv_back":
             await _msrv_back_render(update, context)
+            return
+        if data == "slot:om":
+            await slot_other_masters(update, context)
+            return
+        if data.startswith("slot:om:"):
+            await slot_pick_other_master(update, context)
             return
         if data == "slot:4h_back:list":
             await slot_4h_back_list(update, context)
@@ -1067,6 +1240,8 @@ async def _ask_client_and_book(
     context.user_data["pending_booking_kind"] = booking_kind
     context.user_data["pending_booking_attempt_id"] = uuid.uuid4().hex
     context.user_data["awaiting"] = "client_name"
+
+    stats_store.track_screen(context.user_data, "contacts")
 
     await _render_screen(
         update.callback_query,
@@ -1150,6 +1325,7 @@ async def _process_pending_bookings(
         if is_full_success(operation) and is_four_hands_booking(booking_kind, operation.total):
             stats_store.bump("funnel.4hands_completed")
 
+        stats_store.track_screen(context.user_data, "result")
         rows = slot_views.booking_result_rows(
             full_success=is_full_success(operation),
             admin_chat_url=_result_chat_url(operation, bookings),

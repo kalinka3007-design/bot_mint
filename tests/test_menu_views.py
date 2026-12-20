@@ -104,8 +104,9 @@ def test_category_screen_for_sections_has_section_hint():
 def test_category_screen_skips_hidden_services(monkeypatch):
     hidden_url = "https://dkd.su/1330084/s/20814603"
     cat = {"title": "Тест", "services": [{"name": "Скрытая", "price": "1 ₽", "url": hidden_url}]}
+    monkeypatch.setattr(menu_views, "TELEGRAM_HIDDEN_SERVICE_IDS", frozenset({"20814603"}))
 
-    text, rows = menu_views.category_screen("laser", cat)
+    _text, rows = menu_views.category_screen("laser", cat)
 
     assert "srv:laser:0" not in callbacks(rows)
 
@@ -441,11 +442,13 @@ def test_about_screens_render_their_links():
 def test_master_card_screen_uses_master_data():
     code, master = next(iter(MASTERS.items()))
 
-    text, rows = menu_views.master_card_screen(master)
+    text, rows = menu_views.master_card_screen(code, master)
 
     assert master["card"] in text
-    assert callbacks(rows) == ["about:masters", "main:menu"]
+    # «Записаться» ведёт внутрь бота к услугам этого мастера, а не на DiKidi.
+    assert callbacks(rows) == [f"mb:{code}", "about:masters", "main:menu"]
     assert "Записаться" in labels(rows)[0]
+    assert urls(rows) == []
 
 
 def test_faq_contact_screen_lists_all_contact_channels():
@@ -606,10 +609,19 @@ def test_find_service_returns_empty_for_broken_callbacks(callback):
 @pytest.mark.parametrize(
     ("url", "visible"),
     [
-        ("https://dkd.su/1330084/s/20814603", False),
+        # Бот и сайт показывают одинаковый ассортимент: скрытых услуг нет.
+        ("https://dkd.su/1330084/s/20814603", True),
         ("https://dkd.su/1330084/s/21047026", True),
         ("", True),
     ],
 )
-def test_telegram_service_visible_respects_hidden_list(url, visible):
+def test_telegram_service_visible_without_hidden_list(url, visible):
     assert menu_views._telegram_service_visible({"url": url}) is visible
+
+
+def test_telegram_service_visible_respects_hidden_list(monkeypatch):
+    monkeypatch.setattr(menu_views, "TELEGRAM_HIDDEN_SERVICE_IDS", frozenset({"20814603"}))
+
+    hidden = menu_views._telegram_service_visible({"url": "https://dkd.su/1330084/s/20814603"})
+
+    assert hidden is False

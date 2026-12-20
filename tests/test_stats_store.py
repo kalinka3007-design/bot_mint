@@ -13,6 +13,8 @@ def _fresh_stats() -> dict:
     data["starts"] = 0
     data["clicks"] = 0
     data["categories"] = {}
+    data["screen_entries"] = {}
+    data["screen_flows"] = {}
     data["funnel"] = {key: 0 for key in data["funnel"]}
     data["started_at"] = datetime.datetime.now(stats_store.MSK)
     return data
@@ -154,3 +156,58 @@ def test_forced_flush_writes_even_without_changes(store, monkeypatch):
 
     assert store.flush(force=True) is True
     assert len(written) == 1
+
+
+# ---------------------------------------------------------------- экраны
+
+
+def test_track_screen_counts_entry_and_transition(store):
+    user_data = {}
+
+    store.track_screen(user_data, "dates")
+    store.track_screen(user_data, "times")
+    store.track_screen(user_data, "times")
+
+    assert store.stats["screen_entries"] == {"dates": 1, "times": 1}
+    assert store.stats["screen_flows"] == {"dates>times": 1}
+    assert user_data["funnel_screen"] == "times"
+
+
+def test_track_screen_ignores_unknown_names(store):
+    user_data = {"funnel_screen": "dates"}
+
+    store.track_screen(user_data, "неизвестный экран")
+
+    assert store.stats["screen_entries"] == {}
+    assert user_data["funnel_screen"] == "dates"
+
+
+def test_format_screen_flow_splits_forward_back_and_menu(store):
+    user_data = {}
+
+    store.track_screen(user_data, "times")
+    store.track_screen(user_data, "contacts")  # дальше
+    store.track_screen(user_data, "times")
+    store.track_screen(user_data, "dates")  # назад
+    store.track_screen(user_data, "times")
+    store.track_screen(user_data, "menu")  # в меню
+
+    text = store.format_screen_flow()
+
+    assert "Выбор времени: пришли 3" in text
+    assert "дальше 1" in text
+    assert "назад 1" in text
+    assert "в меню 1" in text
+    assert "остались 0" in text
+
+
+def test_format_screen_flow_reports_empty_state(store):
+    assert store.format_screen_flow() == "— данных пока нет"
+
+
+def test_reset_clears_screen_counters(store):
+    store.track_screen({}, "dates")
+    store.reset()
+
+    assert store.stats["screen_entries"] == {}
+    assert store.stats["screen_flows"] == {}

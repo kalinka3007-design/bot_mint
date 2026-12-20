@@ -1,5 +1,7 @@
 """Логика записи: контакты, длительность, итоговые тексты и сводка админу."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from booking_flow import (
@@ -7,9 +9,11 @@ from booking_flow import (
     admin_summary,
     build_booking,
     build_four_hands_bookings,
+    escalation_message,
     is_four_hands_booking,
     is_full_success,
     matching_duration,
+    needs_escalation,
     outcome_message,
     outcome_status,
     parse_booking_contact_message,
@@ -337,3 +341,61 @@ def test_admin_summary_reports_partial_status():
     text = summary(operation)
 
     assert "ЧАСТИЧНО: 1/2" in text
+
+
+# ==============================================
+# НАПОМИНАНИЯ О НЕПРОВЕРЕННЫХ ЗАЯВКАХ
+# ==============================================
+
+
+def test_needs_escalation_for_unknown_outcome():
+    assert needs_escalation([]) is True
+    assert needs_escalation([{"success": False, "rejected": False}]) is True
+    assert needs_escalation([{"success": True}, {"success": False, "rejected": False}]) is True
+
+
+def test_needs_escalation_skips_definite_refusal():
+    assert needs_escalation([{"success": False, "rejected": True}]) is False
+
+
+def test_escalation_message_marks_repeat_and_lists_records():
+    attempt = {
+        "attempt_id": "abc123",
+        "user_id": 4242,
+        "finished_at": datetime(2026, 12, 20, 11, 5, tzinfo=UTC),
+        "payload": {"bookings": []},
+        "results": [
+            {
+                "date": "2026-12-22",
+                "time": "14:00",
+                "master_name": "Алла",
+                "service_name": "Электроэпиляция",
+                "success": False,
+            }
+        ],
+    }
+
+    text = escalation_message(attempt)
+
+    assert "НАПОМИНАНИЕ" in text
+    assert "требует проверки" in text
+    assert "abc123" in text
+    assert "20.12 в 14:05 МСК" in text
+    assert "4242" in text
+    assert "22.12.2026 в 14:00 — Алла, Электроэпиляция" in text
+
+
+def test_escalation_message_works_without_saved_journal():
+    attempt = {
+        "attempt_id": "abc123",
+        "user_id": None,
+        "finished_at": None,
+        "payload": {"bookings": [{"date": "2026-12-22", "time": "14:00"}]},
+        "results": [],
+    }
+
+    text = escalation_message(attempt)
+
+    assert "Деталей в журнале нет" not in text
+    assert "22.12.2026 в 14:00" in text
+    assert "Telegram ID: —" in text

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -501,11 +501,59 @@ def test_confirm_uncertain_lock_rejects_empty_record(monkeypatch):
 
 
 def test_release_uncertain_locks_counts_removed_rows(monkeypatch):
-    captured = {}
+    queries = []
 
     class FakeCursor:
         def fetchall(self):
             return [(3,), (4,)]
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            queries.append((query, params))
+            return FakeCursor()
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    assert guard.release_uncertain_locks("attempt-1") == 2
+
+    delete_query, delete_params = queries[0]
+    assert delete_query.lstrip().startswith("DELETE")
+    assert "status = 'uncertain'" in delete_query
+    assert delete_params == ("attempt-1",)
+
+    # Записи в журнале нет — напоминать администратору больше не о чем.
+    mark_query, mark_params = queries[1]
+    assert "escalated_at = COALESCE(escalated_at, NOW())" in mark_query
+    assert mark_params == ("attempt-1",)
+
+
+# ==============================================
+# НАПОМИНАНИЯ О НЕПРОВЕРЕННЫХ ЗАЯВКАХ
+# ==============================================
+
+
+def test_get_escalation_candidates_returns_aged_attempts(monkeypatch):
+    captured = {}
+    finished = datetime(2026, 12, 20, 8, 0, tzinfo=UTC)
+
+    class FakeCursor:
+        def fetchall(self):
+            return [
+                (
+                    "attempt-1",
+                    42,
+                    {"bookings": [{"date": "2026-12-22", "time": "14:00"}]},
+                    [{"success": False, "rejected": False}],
+                    finished,
+                )
+            ]
 
     class FakeConnection:
         def __enter__(self):
@@ -522,7 +570,76 @@ def test_release_uncertain_locks_counts_removed_rows(monkeypatch):
     monkeypatch.setattr(guard, "init_db", lambda: None)
     monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
 
-    assert guard.release_uncertain_locks("attempt-1") == 2
-    assert captured["query"].lstrip().startswith("DELETE")
-    assert "status = 'uncertain'" in captured["query"]
-    assert captured["params"] == ("attempt-1",)
+    assert guard.get_escalation_candidates(min_age_minutes=60) == [
+        {
+            "attempt_id": "attempt-1",
+            "user_id": 42,
+            "payload": {"bookings": [{"date": "2026-12-22", "time": "14:00"}]},
+            "results": [{"success": False, "rejected": False}],
+            "finished_at": finished,
+        }
+    ]
+    assert "escalated_at IS NULL" in captured["query"]
+    assert "make_interval(mins => %s)" in captured["query"]
+    assert captured["params"] == (60, 50)
+
+
+@pytest.mark.parametrize("min_age", [True, -1, "10", 1.5])
+def test_get_escalation_candidates_rejects_bad_age(monkeypatch, min_age):
+    monkeypatch.setattr(
+        guard,
+        "_connect",
+        lambda: (_ for _ in ()).throw(AssertionError("Neon не должен дёргаться")),
+    )
+
+    with pytest.raises(ValueError, match="возраст"):
+        guard.get_escalation_candidates(min_age_minutes=min_age)
+
+
+@pytest.mark.parametrize("limit", [True, 0, 501, "10"])
+def test_get_escalation_candidates_rejects_bad_limit(monkeypatch, limit):
+    monkeypatch.setattr(
+        guard,
+        "_connect",
+        lambda: (_ for _ in ()).throw(AssertionError("Neon не должен дёргаться")),
+    )
+
+    with pytest.raises(ValueError, match="лимит"):
+        guard.get_escalation_candidates(limit=limit)
+
+
+def test_mark_escalated_returns_marked_count(monkeypatch):
+    captured = {}
+
+    class FakeCursor:
+        def fetchall(self):
+            return [("attempt-1",), ("attempt-2",)]
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            captured["query"] = query
+            captured["params"] = params
+            return FakeCursor()
+
+    monkeypatch.setattr(guard, "init_db", lambda: None)
+    monkeypatch.setattr(guard, "_connect", lambda: FakeConnection())
+
+    assert guard.mark_escalated(["attempt-1", "attempt-2"]) == 2
+    assert "escalated_at = NOW()" in captured["query"]
+    assert captured["params"] == (["attempt-1", "attempt-2"],)
+
+
+def test_mark_escalated_skips_empty_list(monkeypatch):
+    monkeypatch.setattr(
+        guard,
+        "_connect",
+        lambda: (_ for _ in ()).throw(AssertionError("Neon не должен дёргаться")),
+    )
+
+    assert guard.mark_escalated([]) == 0

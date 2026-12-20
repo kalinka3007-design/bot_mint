@@ -56,7 +56,9 @@ def test_get_parent_short_name_known_and_fallback():
     assert menu_views.get_parent_short_name("custom") == "custom"
 
 
-def test_telegram_service_visible_hides_configured_ids():
+def test_telegram_service_visible_hides_configured_ids(monkeypatch):
+    monkeypatch.setattr(menu_views, "TELEGRAM_HIDDEN_SERVICE_IDS", frozenset({"20814603"}))
+
     assert (
         menu_views._telegram_service_visible({"url": "https://dkd.su/1330084/s/20814603"}) is False
     )

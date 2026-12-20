@@ -7,13 +7,16 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from booking_flow import needs_escalation
 from booking_guard import (
     SlotConflictError,
     confirm_uncertain_lock,
     create_attempt,
     finish_attempt,
+    get_escalation_candidates,
     get_reconciliation_candidates,
     get_uncertain_lock_candidates,
+    mark_escalated,
     release_stale_locks,
     release_uncertain_locks,
     update_record_presence,
@@ -559,6 +562,28 @@ def execute_booking(
         client_name=client_name,
         client_phone=client_phone,
     )
+
+
+def list_escalations(limit: int = 20) -> list[dict[str, Any]]:
+    """Заявки «требует проверки», о которых пора напомнить администратору."""
+    min_age = _env_minutes("BOOKING_ESCALATION_MINUTES", 60)
+
+    try:
+        candidates = get_escalation_candidates(min_age_minutes=min_age, limit=limit)
+    except Exception as exc:
+        log.warning("Не удалось получить заявки для напоминания (%s)", type(exc).__name__)
+        return []
+
+    return [item for item in candidates if needs_escalation(item.get("results") or [])]
+
+
+def mark_escalations(attempt_ids: list[str]) -> int:
+    """Помечает заявки, о которых администратор уже получил напоминание."""
+    try:
+        return mark_escalated(attempt_ids)
+    except Exception as exc:
+        log.warning("Не удалось отметить напоминания (%s)", type(exc).__name__)
+        return 0
 
 
 def release_stale_booking_locks() -> dict[str, int]:

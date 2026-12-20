@@ -213,12 +213,20 @@ class DikidiClient:
         service_ids: ServiceIds,
         master_id: str,
         target_date: date,
+        *,
+        use_cache: bool = True,
     ) -> list[datetime]:
+        """Свободное время мастера на дату.
+
+        use_cache=False — спросить DiKidi заново. Нужно в момент, когда клиент
+        нажал время: кэш живёт минуты, и за это время окно могли занять.
+        """
         sids = _normalize_sids(service_ids)
         key = f"slots:{','.join(sorted(sids))}:{master_id}:{target_date.isoformat()}"
-        cached = _cache_get(key, SLOTS_TTL)
-        if cached is not None:
-            return cached
+        if use_cache:
+            cached = _cache_get(key, SLOTS_TTL)
+            if cached is not None:
+                return cached
 
         dates = await self.get_dates(sids, master_id, target_date, target_date)
         slots: list[datetime] = []

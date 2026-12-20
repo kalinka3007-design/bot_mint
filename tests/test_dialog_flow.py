@@ -2,7 +2,7 @@
 
 import asyncio
 import os
-from datetime import date, time
+from datetime import date, datetime, time
 
 import pytest
 
@@ -535,7 +535,7 @@ def test_render_dates_does_not_count_empty_month_on_error(monkeypatch):
 # ==============================================
 
 
-def choose_time(monkeypatch, duration=30, user_data=None):
+def choose_time(monkeypatch, duration=30, user_data=None, available=("10:00", "11:00")):
     asked = []
 
     async def fake_duration(master_id, service_id):
@@ -546,8 +546,14 @@ def choose_time(monkeypatch, duration=30, user_data=None):
     async def fake_ask(update, context, bookings, booking_kind="regular"):
         asked.append((bookings, booking_kind))
 
+    async def fake_available(service_ids, master_id, target_date, *, use_cache=True):
+        if isinstance(available, Exception):
+            raise available
+        return [datetime(2026, 12, 20, int(t[:2]), int(t[3:])) for t in available]
+
     monkeypatch.setattr(slot_finder, "_get_service_duration_minutes", fake_duration)
     monkeypatch.setattr(slot_finder, "_ask_client_and_book", fake_ask)
+    monkeypatch.setattr(slot_finder.dikidi, "available_slots", fake_available)
 
     update = FakeUpdate("slot:time:2026-12-20:10:00")
     context = FakeContext(
@@ -583,6 +589,35 @@ def test_choose_time_reports_duration_failure(monkeypatch):
     assert asked == []
 
 
+def test_choose_time_rechecks_and_stops_when_taken(monkeypatch):
+    """Время заняли между показом экрана и нажатием: контакты не спрашиваем."""
+    update, _context, asked = choose_time(monkeypatch, available=("11:00", "12:00"))
+
+    assert "только что заняли" in edited_text(update)
+
+    buttons = update.callback_query.edits[-1]["markup"].inline_keyboard
+    offered = [button.callback_data for row in buttons for button in row]
+    assert "slot:time:2026-12-20:11:00" in offered
+    assert "slot:time:2026-12-20:12:00" in offered
+    assert asked == []
+
+
+def test_choose_time_tells_when_day_has_no_slots_left(monkeypatch):
+    update, _context, asked = choose_time(monkeypatch, available=())
+
+    assert "свободных окон больше не осталось" in edited_text(update)
+    assert asked == []
+
+
+def test_choose_time_books_when_recheck_fails(monkeypatch):
+    """Проверить не удалось — не мешаем записи, конфликт поймает защита."""
+    _update, _context, asked = choose_time(
+        monkeypatch, available=slot_finder.DikidiError("network")
+    )
+
+    assert len(asked) == 1
+
+
 def test_choose_time_requires_full_session(monkeypatch):
     update, _context, asked = choose_time(monkeypatch, user_data={"slot_service_id": "1"})
 
@@ -595,6 +630,114 @@ def test_choose_time_rejects_broken_callback(monkeypatch):
     run(slot_finder.slot_choose_time(update, FakeContext()))
 
     assert "Некорректный выбор" in edited_text(update)
+
+
+# ==============================================
+# ДРУГОЙ МАСТЕР И КАРТОЧКА МАСТЕРА
+# ==============================================
+
+SID = "21047026"
+
+
+def _booking_user_data(**extra):
+    data = {
+        "slot_service_id": SID,
+        "slot_master_id": "1",
+        "slot_master_name": "Алла",
+        "slot_service_name": "Лазерная эпиляция",
+    }
+    data.update(extra)
+    return data
+
+
+def test_other_masters_lists_only_others(monkeypatch):
+    async def fake_masters(sid, *, raise_on_error=False, group_code=None):
+        return {"1": "Алла", "2": "Мария"}
+
+    monkeypatch.setattr(slot_finder, "_masters_for_service", fake_masters)
+
+    update = FakeUpdate("slot:om")
+    context = FakeContext(user_data=_booking_user_data())
+
+    run(slot_finder.slot_other_masters(update, context))
+
+    offered = [
+        button.callback_data
+        for row in update.callback_query.edits[-1]["markup"].inline_keyboard
+        for button in row
+    ]
+    assert "slot:om:2" in offered
+    assert "slot:om:1" not in offered
+
+
+def test_other_masters_reports_when_nobody_else(monkeypatch):
+    async def fake_masters(sid, *, raise_on_error=False, group_code=None):
+        return {"1": "Алла"}
+
+    monkeypatch.setattr(slot_finder, "_masters_for_service", fake_masters)
+
+    update = FakeUpdate("slot:om")
+    run(slot_finder.slot_other_masters(update, FakeContext(user_data=_booking_user_data())))
+
+    assert "Других мастеров" in edited_text(update)
+
+
+def test_pick_other_master_keeps_service_and_changes_master(monkeypatch):
+    async def fake_cats(mid):
+        return {"cat": {"name": "Лазер", "services": {SID: {"id": SID, "name": "Лазерная"}}}}
+
+    rendered = []
+
+    async def fake_dates(q, context):
+        rendered.append(context.user_data["slot_master_name"])
+
+    monkeypatch.setattr(slot_finder.dikidi, "get_service_categories", fake_cats)
+    monkeypatch.setattr(slot_finder, "_render_dates_from_state", fake_dates)
+
+    context = FakeContext(user_data=_booking_user_data(slot_om_masters={"2": "Мария"}))
+    update = FakeUpdate("slot:om:2")
+
+    run(slot_finder.slot_pick_other_master(update, context))
+
+    assert rendered == ["Мария"]
+    assert context.user_data["slot_master_id"] == "2"
+    assert context.user_data["slot_service_id"] == SID
+    assert "slot_om_masters" not in context.user_data
+
+
+def test_open_master_booking_finds_master_by_name(monkeypatch):
+    async def fake_get_masters():
+        return {"4157128": "Третяк Алена", "2893618": "Кузнецова Алла"}
+
+    opened = []
+
+    async def fake_tree(update, context, mid, name):
+        opened.append((mid, name))
+
+    monkeypatch.setattr(slot_finder.dikidi, "get_masters", fake_get_masters)
+    monkeypatch.setattr(slot_finder, "_open_master_tree", fake_tree)
+
+    update = FakeUpdate("mb:alena")
+    run(slot_finder.open_master_booking(update, FakeContext(), "алена"))
+
+    assert opened == [("4157128", "Третяк Алена")]
+
+
+def test_open_master_booking_falls_back_to_all_masters(monkeypatch):
+    async def fake_get_masters():
+        return {"4157128": "Третяк Алена"}
+
+    listed = []
+
+    async def fake_show(update, context):
+        listed.append(True)
+
+    monkeypatch.setattr(slot_finder.dikidi, "get_masters", fake_get_masters)
+    monkeypatch.setattr(slot_finder, "slot_show_masters", fake_show)
+
+    run(slot_finder.open_master_booking(FakeUpdate("mb:nobody"), FakeContext(), "никого"))
+
+    assert listed == [True]
 
 
 # ==============================================

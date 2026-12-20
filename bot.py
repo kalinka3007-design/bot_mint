@@ -24,9 +24,11 @@ import admin_notify
 import menu_views
 import slot_views
 import stats_store
-from booking_flow import parse_booking_contact_message
+from booking_flow import escalation_message, parse_booking_contact_message
 from booking_service import (
     close_booking_client,
+    list_escalations,
+    mark_escalations,
     reconcile_deleted_bookings,
     reconcile_uncertain_locks,
     release_stale_booking_locks,
@@ -40,6 +42,7 @@ from slot_finder import (
     _masters_for_service,
     _sort_masters,
     dikidi,
+    open_master_booking,
     slot_callback,
 )
 from stats_store import MSK, stats
@@ -84,6 +87,7 @@ _EPHEMERAL_KEYS = (
     "pending_booking_kind",
     "pending_booking_attempt_id",
     "admin_reply_to",
+    "slot_om_masters",
 )
 
 
@@ -129,10 +133,14 @@ def build_report():
         f"•   → «Окон нет за 30 дней»: {f['no_slots_30days']}",
         f"• Увидели времена: {f['times_shown']}",
         f"•   → Выбрали время: {f['time_clicked']}",
+        f"•   → Время заняли до нажатия: {f.get('time_taken', 0)}",
         "",
         "🤝 В 4 руки:",
         f"• Открытий: {f['4hands_used']}",
         f"• До подтверждения: {f['4hands_completed']}",
+        "",
+        "📉 Где останавливаются:",
+        stats_store.format_screen_flow(),
         "",
         "🔥 Топ-3 категории:",
         fmt_top_categories(),
@@ -410,9 +418,13 @@ async def start_command(update, context):
     for k in _EPHEMERAL_KEYS:
         context.user_data.pop(k, None)
 
+    # /start — начало нового разговора: переход с прошлого экрана не считаем.
+    context.user_data.pop("funnel_screen", None)
+
     stats_store.bump("starts")
     stats_store.bump("funnel.main_menu")
     stats_store.save()
+    _track(context, "menu")
 
     if context.args:
         arg = (context.args[0] or "").strip()
@@ -442,9 +454,15 @@ async def cancel_command(update, context):
     )
 
 
+def _track(context, name: str) -> None:
+    """Отмечает экран, на который пришёл человек (для отчёта о потерях)."""
+    stats_store.track_screen(context.user_data, name)
+
+
 async def show_main_menu(update, context):
     stats_store.bump("funnel.main_menu")
     stats_store.save()
+    _track(context, "menu")
     user_id = update.effective_user.id if update.effective_user else None
     markup = main_menu_keyboard(user_id)
     if update.callback_query:
@@ -546,6 +564,9 @@ async def universal_callback(update, context):
         if data.startswith("master:"):
             await master_callback(update, context)
             return
+        if data.startswith("mb:"):
+            await book_master_callback(update, context)
+            return
         if data.startswith(("prep:", "prep_srv:")):
             await prep_callback(update, context)
             return
@@ -595,6 +616,7 @@ async def _render(query, context, screen):
 
 
 async def show_booking(update, context):
+    _track(context, "booking_choice")
     await _render(update.callback_query, context, menu_views.booking_choice_screen())
 
 
@@ -605,6 +627,7 @@ async def booking_callback(update, context):
     if data == "book:start_services":
         stats_store.bump("funnel.services_branch")
         stats_store.save()
+        _track(context, "sections")
         await _render(query, context, menu_views.category_list_screen())
         return
 
@@ -618,6 +641,7 @@ async def booking_callback(update, context):
         stats_store.bump("funnel.category")
         stats_store.bump_category(code)
         stats_store.save()
+        _track(context, "category")
         await _render(query, context, menu_views.category_screen(code, cat))
         return
 
@@ -629,6 +653,7 @@ async def booking_callback(update, context):
         if not sub:
             await safe_edit(query, context, "⚠️ Подкатегория не найдена.")
             return
+        _track(context, "sub")
         await _render(query, context, menu_views.sub_screen(parent_code, parent, sub))
         return
 
@@ -641,6 +666,7 @@ async def booking_callback(update, context):
         parent = BOOKING[parent_code]
         sub = next(s for s in parent["sub"] if s["code"] == sub_code)
         sub2 = next(s for s in sub["sub"] if s["code"] == sub2_code)
+        _track(context, "sub")
         await _render(query, context, menu_views.sub2_screen(parent_code, parent, sub, sub2))
         return
 
@@ -728,6 +754,7 @@ async def show_service_result(
     parent_code,
     breadcrumb,
 ):
+    _track(context, "service_card")
     await _render(
         query,
         context,
@@ -761,6 +788,7 @@ async def show_subscription_calc(update, context):
         await safe_edit(query, context, "⚠️ Не удалось рассчитать стоимость.")
         return
 
+    _track(context, "abonement")
     await _render(query, context, screen)
 
 
@@ -783,6 +811,7 @@ async def process_buy_subscription(update, context):
         service_callback=service_callback,
     )
     await notify_admin_button(update, context, "📦 АБОНЕМЕНТ", screen["extra"], kind="booking")
+    _track(context, "abonement")
     await safe_edit(query, context, screen["text"], kb(*screen["rows"]))
 
 
@@ -792,6 +821,7 @@ async def process_buy_subscription(update, context):
 
 
 async def show_prep_menu(update, context):
+    _track(context, "prep")
     await _render(update.callback_query, context, menu_views.prep_menu_screen())
 
 
@@ -806,6 +836,7 @@ def _split_code_and_back(data: str, prefix: str) -> tuple[str, str | None]:
 async def prep_callback(update, context):
     query = update.callback_query
     code, back_to_service = _split_code_and_back(query.data, "prep_srv")
+    _track(context, "prep")
     await _render(query, context, menu_views.prep_screen(code, back_to_service))
 
 
@@ -815,12 +846,14 @@ async def prep_callback(update, context):
 
 
 async def show_after_menu(update, context):
+    _track(context, "after")
     await _render(update.callback_query, context, menu_views.after_menu_screen())
 
 
 async def after_callback(update, context):
     query = update.callback_query
     code, back_to_service = _split_code_and_back(query.data, "after_srv")
+    _track(context, "after")
     await _render(query, context, menu_views.after_screen(code, back_to_service))
 
 
@@ -830,12 +863,14 @@ async def after_callback(update, context):
 
 
 async def show_price_menu(update, context):
+    _track(context, "price")
     await _render(update.callback_query, context, menu_views.price_menu_screen())
 
 
 async def price_callback(update, context):
     query = update.callback_query
     code = query.data.split(":", 1)[1]
+    _track(context, "price")
     await _render(query, context, menu_views.price_screen(code))
 
 
@@ -845,6 +880,7 @@ async def price_callback(update, context):
 
 
 async def show_promo_menu(update, context):
+    _track(context, "promo")
     await _render(update.callback_query, context, menu_views.promo_menu_screen())
 
 
@@ -853,6 +889,7 @@ async def promo_callback(update, context):
     parts = query.data.split(":", 2)
     code = parts[1]
     section = parts[2] if len(parts) > 2 else None
+    _track(context, "promo")
     await _render(query, context, menu_views.promo_screen(code, section))
 
 
@@ -870,6 +907,7 @@ _ABOUT_SCREENS = {
 
 
 async def show_about_menu(update, context):
+    _track(context, "about")
     await _render(update.callback_query, context, menu_views.about_menu_screen())
 
 
@@ -884,6 +922,7 @@ async def about_callback(update, context):
         await _render(query, context, (text, rows))
         return
 
+    _track(context, "about")
     await _render(query, context, screen_builder())
 
 
@@ -895,7 +934,20 @@ async def master_callback(update, context):
         await safe_edit(query, context, "⚠️ Мастер не найден.")
         return
 
-    await _render(query, context, menu_views.master_card_screen(master))
+    _track(context, "about")
+    await _render(query, context, menu_views.master_card_screen(code, master))
+
+
+async def book_master_callback(update, context):
+    """«📅 Записаться» в карточке мастера: сразу его услуги внутри бота."""
+    query = update.callback_query
+    code = query.data.split(":", 1)[1]
+    master = MASTERS.get(code)
+    if not master:
+        await safe_edit(query, context, "⚠️ Мастер не найден.")
+        return
+
+    await open_master_booking(update, context, str(master.get("match", "")))
 
 
 # ==============================================
@@ -906,6 +958,7 @@ async def master_callback(update, context):
 async def faq_callback(update, context):
     query = update.callback_query
     code = query.data.split(":", 1)[1]
+    _track(context, "faq")
     await _render(query, context, menu_views.faq_screen(code))
 
 
@@ -1091,6 +1144,38 @@ async def handle_message(update, context):
 # ==============================================
 
 
+async def _escalate_uncertain_bookings(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Напоминает администратору о заявках, которые никто не проверил.
+
+    Первое уведомление уходит сразу после записи. Если заявка так и осталась
+    «требует проверки», через BOOKING_ESCALATION_MINUTES (по умолчанию час)
+    приходит второе — с пометкой, что это повтор.
+    """
+    if not ADMIN_ID:
+        return
+
+    candidates = await asyncio.to_thread(list_escalations)
+    if not candidates:
+        return
+
+    sent_ids: list[str] = []
+
+    for attempt in candidates:
+        sent = await admin_notify.send_admin(
+            context.bot,
+            escalation_message(attempt),
+            chat_id=ADMIN_ID,
+            client_id=attempt.get("user_id"),
+            kind=admin_notify.KIND_BOOKING,
+        )
+        if sent:
+            sent_ids.append(str(attempt.get("attempt_id", "")))
+
+    if sent_ids:
+        await asyncio.to_thread(mark_escalations, sent_ids)
+        log.warning("Администратору напомнили о непроверенных заявках: %s", len(sent_ids))
+
+
 async def _reconcile_deleted_bookings_job(context: ContextTypes.DEFAULT_TYPE):
     """Проверяет удалённые записи, не блокируя Telegram event loop."""
     try:
@@ -1117,6 +1202,13 @@ async def _reconcile_deleted_bookings_job(context: ContextTypes.DEFAULT_TYPE):
             )
     except Exception as exc:
         log.error("Ошибка сверки неподтверждённых блокировок (%s)", type(exc).__name__)
+
+    # Напоминаем после сверки с журналом: заявки, чей итог уже известен,
+    # сюда не попадут.
+    try:
+        await _escalate_uncertain_bookings(context)
+    except Exception as exc:
+        log.error("Ошибка напоминаний о непроверенных заявках (%s)", type(exc).__name__)
 
     try:
         swept = await asyncio.to_thread(release_stale_booking_locks)

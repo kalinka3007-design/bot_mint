@@ -427,6 +427,29 @@ def masters_for_service_screen(
     )
 
 
+def other_masters_screen(
+    service: dict,
+    masters: dict[str, str],
+    current_master_id: str = "",
+) -> tuple[str, list[Row]]:
+    """Мастера, которые делают ту же услугу: дата и услуга остаются выбранными."""
+    rows = [
+        [_btn(name, f"slot:om:{mid}")]
+        for mid, name in masters.items()
+        if str(mid) != str(current_master_id)
+    ]
+    rows.append([_btn("◀️ К датам", "slot:back:dates")])
+    rows.append(_main_menu_row())
+    return (
+        hp(
+            f"📅 Запись → {service['name']} → Другой мастер",
+            f"✅ {service['name']} — {service['price']}\n\n"
+            "Выберите мастера — услуга останется та же:",
+        ),
+        rows,
+    )
+
+
 def stale_session_screen() -> tuple[str, list[Row]]:
     rows = [
         [_btn("🔄 Заново", "slot:start")],
@@ -484,7 +507,7 @@ def dates_screen(
     """
     is_msrv = (back_cb or "").startswith("slot:msrv")
     back_label = "◀️ К мастерам" if is_msrv else "◀️ К услугам"
-    other_master_cb = "slot:msrv_back" if is_msrv else "slot:back:masters"
+    other_master_cb = "slot:msrv_back" if is_msrv else "slot:om"
 
     if had_error and not days:
         body = f"{_dates_header(service, master_name)}\n\n⚠️ Не удалось получить расписание.\n\nПопробуйте ещё раз через минуту."
@@ -531,15 +554,26 @@ def dates_screen(
 # ==============================================
 
 
+def _time_buttons(date_str: str, times: list[str]) -> list[Row]:
+    return [
+        [_btn(t, f"slot:time:{date_str}:{t}") for t in times[i : i + 3]]
+        for i in range(0, len(times), 3)
+    ]
+
+
 def times_unavailable_screen(
-    date_str: str, *, master_name: str = "", service_name: str = ""
+    date_str: str,
+    *,
+    day: date | None = None,
+    master_name: str = "",
+    service_name: str = "",
 ) -> tuple[str, list[Row]]:
     rows = [
         [_btn("🔄 Обновить", f"slot:date:{date_str}")],
         [_btn("◀️ Другая дата", "slot:back:dates")],
         _main_menu_row(),
     ]
-    path = _times_path(master_name, service_name)
+    path = _times_path(master_name, service_name, day)
     body = "⚠️ Не удалось получить расписание. Попробуйте проверить ещё раз."
     return hp(path, body), rows
 
@@ -556,13 +590,52 @@ def times_empty_screen(
         f"На {day.strftime('%d.%m.%Y')} свободных окон не осталось. "
         "Можно проверить ещё раз или выбрать другую дату."
     )
-    return hp(_times_path(master_name, service_name), body), rows
+    return hp(_times_path(master_name, service_name, day), body), rows
 
 
-def _times_path(master_name: str, service_name: str) -> str:
+def time_taken_screen(
+    *,
+    day: date,
+    date_str: str,
+    time_text: str,
+    times: list[str],
+    master_name: str,
+    service_name: str,
+) -> tuple[str, list[Row]]:
+    """Выбранное время заняли между показом экрана и нажатием кнопки."""
+    path = _times_path(master_name, service_name, day)
+
+    if times:
+        rows = _time_buttons(date_str, times)
+        rows.append([_btn("◀️ Другая дата", "slot:back:dates")])
+        rows.append(_main_menu_row())
+        body = (
+            f"⏳ Время {time_text} только что заняли — так бывает, когда "
+            "записываются сразу несколько человек.\n\n"
+            "Ниже — что ещё свободно в этот день:"
+        )
+        return hp(path, body), rows
+
+    rows = [
+        [_btn("◀️ Другая дата", "slot:back:dates")],
+        _main_menu_row(),
+    ]
+    body = (
+        f"⏳ Время {time_text} только что заняли.\n\n"
+        f"На {day.strftime('%d.%m.%Y')} свободных окон больше не осталось — "
+        "выберите другую дату."
+    )
+    return hp(path, body), rows
+
+
+def _times_path(master_name: str, service_name: str, day: date | None = None) -> str:
     if master_name and service_name:
-        return f"📅 Запись → {master_name} → {service_name}"
-    return "📅 Запись → Время"
+        path = f"📅 Запись → {master_name} → {service_name}"
+    else:
+        path = "📅 Запись → Время"
+    if day is not None:
+        path += f" → {day.strftime('%d.%m')}"
+    return path
 
 
 def times_screen(
@@ -577,10 +650,7 @@ def times_screen(
     """date_str — исходная дата из callback_data: она же уходит обратно в кнопки."""
     times = [slot.strftime("%H:%M") for slot in slots]
 
-    rows: list[Row] = [
-        [_btn(t, f"slot:time:{date_str}:{t}") for t in times[i : i + 3]]
-        for i in range(0, len(times), 3)
-    ]
+    rows: list[Row] = _time_buttons(date_str, times)
     rows.extend(prep_and_abonement_rows(service_id))
     rows.append([_btn("◀️ Другая дата", "slot:back:dates")])
     rows.append(_main_menu_row())
@@ -589,7 +659,7 @@ def times_screen(
         f"👩 {master_name}\n✅ {service_name}\n"
         f"📅 {day.strftime('%d.%m.%Y')}\n\nВыберите удобное время:"
     )
-    return hp(f"📅 Запись → {master_name} → {service_name}", body), rows
+    return hp(_times_path(master_name, service_name, day), body), rows
 
 
 # ==============================================
