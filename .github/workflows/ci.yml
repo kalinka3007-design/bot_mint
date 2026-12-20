@@ -17,8 +17,7 @@ jobs:
 
     env:
       # Заглушки: тесты работают на моках и к внешним сервисам не ходят.
-      # DATABASE_URL намеренно не задан — если тест полезет в базу,
-      # пусть падает сразу, а не висит на подключении.
+      # DATABASE_URL намеренно не задан — тогда база у тестов SQLite.
       TELEGRAM_TOKEN: "000000000:ci-placeholder"
       BOOKING_TOKEN_SECRET: "ci-placeholder-secret-0123456789abcdef"
 
@@ -39,14 +38,37 @@ jobs:
           pip install -r requirements-dev.txt
 
       # Ловит расхождение: добавили зависимость в requirements.txt
-      # и забыли пересобрать lock.
-      - name: Свежесть lock-файла
+      # и забыли пересобрать lock. Сверяем состав, а не версии: пересборка
+      # с PyPI каждый раз тянула бы свежие релизы и ломала сборку без правок.
+      - name: lock-файл покрывает requirements.txt
         run: |
-          pip install --quiet "uv==0.13.9"
-          mkdir -p "$RUNNER_TEMP/lock"
-          cp requirements.txt "$RUNNER_TEMP/lock/"
-          ( cd "$RUNNER_TEMP/lock" && uv pip compile requirements.txt --generate-hashes --python-version 3.13 -o requirements.lock >/dev/null )
-          diff -u requirements.lock "$RUNNER_TEMP/lock/requirements.lock"
+          python - <<'PY'
+          import pathlib
+          import re
+
+          def names(path):
+              found = set()
+              for line in pathlib.Path(path).read_text().splitlines():
+                  line = line.split("#", 1)[0].strip()
+                  if not line or line.startswith("-"):
+                      continue
+                  name = re.split(r"[<>=!~\[; ]", line, maxsplit=1)[0]
+                  found.add(name.lower().replace("_", "-"))
+              return found
+
+          wanted = names("requirements.txt")
+          locked = names("requirements.lock")
+          missing = sorted(wanted - locked)
+
+          if missing:
+              raise SystemExit(
+                  "В requirements.lock нет: " + ", ".join(missing)
+                  + ". Пересоберите lock: uv pip compile requirements.txt "
+                  "--generate-hashes --python-version 3.13 -o requirements.lock"
+              )
+
+          print("lock покрывает все зависимости:", len(wanted))
+          PY
 
       - name: Линтер
         run: ruff check --output-format=github .
@@ -62,5 +84,5 @@ jobs:
         run: mypy .
 
       - name: Тесты и покрытие
-        # Гейт поднят с 65: фактическое покрытие 77, держим запас в 5 пунктов.
+        # Гейт поднят с 65: фактическое покрытие 79, держим запас в 7 пунктов.
         run: pytest --cov --cov-report=term-missing --cov-fail-under=72
