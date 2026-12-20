@@ -17,13 +17,6 @@ updates:
           - "ruff"
           - "mypy"
 
-  # package.json нужен только для @neon/config и @neon/env.
-  - package-ecosystem: "npm"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 3
-
   # Версии actions в ci.yml (checkout, setup-python).
   - package-ecosystem: "github-actions"
     directory: "/"

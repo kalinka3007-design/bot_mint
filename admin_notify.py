@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 import os
 import threading
@@ -114,10 +115,17 @@ CREATE TABLE IF NOT EXISTS admin_notification_links (
 );
 """
 
+# SQLite: те же поля, время — текст в общем формате, сравниваем параметром.
+_SCHEMA_SQL_SQLITE = """
+CREATE TABLE IF NOT EXISTS admin_notification_links (
+    message_id INTEGER PRIMARY KEY,
+    client_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
 
-_PRUNE_SQL = (
-    "DELETE FROM admin_notification_links " "WHERE created_at < NOW() - make_interval(days => %s)"
-)
+
+_PRUNE_SQL = "DELETE FROM admin_notification_links WHERE created_at < %s"
 
 
 def _ensure_schema() -> bool:
@@ -129,8 +137,11 @@ def _ensure_schema() -> bool:
 
     try:
         with db.connection() as conn:
-            conn.execute(_SCHEMA_SQL)
-            conn.execute(_PRUNE_SQL, (LINK_TTL_DAYS,))
+            conn.execute(_SCHEMA_SQL_SQLITE if db.is_sqlite() else _SCHEMA_SQL)
+            conn.execute(
+                _PRUNE_SQL,
+                (db.now() - datetime.timedelta(days=LINK_TTL_DAYS),),
+            )
     except Exception as exc:
         log.warning("Связи уведомлений не сохраняются в базу (%s)", type(exc).__name__)
         return False
@@ -154,11 +165,11 @@ def remember_link(message_id: int | None, client_id: int | None) -> None:
         with db.connection() as conn:
             conn.execute(
                 """
-                INSERT INTO admin_notification_links (message_id, client_id)
-                VALUES (%s, %s)
+                INSERT INTO admin_notification_links (message_id, client_id, created_at)
+                VALUES (%s, %s, %s)
                 ON CONFLICT (message_id) DO UPDATE SET client_id = EXCLUDED.client_id
                 """,
-                (message_id, client_id),
+                (message_id, client_id, db.now()),
             )
     except Exception as exc:
         # Связь осталась в памяти процесса: ответить можно до перезапуска.

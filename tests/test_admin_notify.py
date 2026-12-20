@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -47,7 +48,15 @@ def _isolated(monkeypatch):
     admin_notify.forget_links()
     monkeypatch.setattr(admin_notify, "_schema_ready", False)
     monkeypatch.setattr(admin_notify, "RETRY_PAUSES", (0.0, 0.0))
-    monkeypatch.setattr(admin_notify, "db", SimpleNamespace(connection=_raising_connection))
+    monkeypatch.setattr(
+        admin_notify,
+        "db",
+        SimpleNamespace(
+            connection=_raising_connection,
+            is_sqlite=lambda: True,
+            now=lambda: datetime.now(UTC),
+        ),
+    )
 
 
 # ------------------------------------------------------------------ кнопки
@@ -240,13 +249,22 @@ def test_link_survives_restart_through_database(monkeypatch):
 
 def test_link_is_written_to_database(monkeypatch):
     conn = FakeConn()
-    monkeypatch.setattr(admin_notify, "db", SimpleNamespace(connection=lambda: _connection(conn)))
+    monkeypatch.setattr(
+        admin_notify,
+        "db",
+        SimpleNamespace(
+            connection=lambda: _connection(conn),
+            is_sqlite=lambda: True,
+            now=lambda: datetime.now(UTC),
+        ),
+    )
 
     admin_notify.remember_link(777, 42)
 
     sql, params = conn.executed[-1]
     assert "INSERT INTO admin_notification_links" in sql
-    assert params == (777, 42)
+    assert params[:2] == (777, 42)
+    assert isinstance(params[2], datetime)
 
 
 def test_link_stays_in_memory_when_database_fails(monkeypatch):
@@ -267,7 +285,15 @@ def test_unknown_message_has_no_client(monkeypatch):
 
 def test_prune_deletes_old_links(monkeypatch):
     conn = FakeConn()
-    monkeypatch.setattr(admin_notify, "db", SimpleNamespace(connection=lambda: _connection(conn)))
+    monkeypatch.setattr(
+        admin_notify,
+        "db",
+        SimpleNamespace(
+            connection=lambda: _connection(conn),
+            is_sqlite=lambda: True,
+            now=lambda: datetime.now(UTC),
+        ),
+    )
 
     admin_notify.remember_link(5, 6)
 
@@ -275,5 +301,11 @@ def test_prune_deletes_old_links(monkeypatch):
     assert any(
         "CREATE TABLE IF NOT EXISTS admin_notification_links" in sql for sql, _ in statements
     )
-    assert any("make_interval" in sql for sql, _ in statements)
-    assert admin_notify.LINK_TTL_DAYS in [params[0] for sql, params in statements if params]
+
+    prune = next(
+        (params for sql, params in statements if "DELETE FROM admin_notification_links" in sql),
+        None,
+    )
+    assert prune is not None
+    age_days = (datetime.now(UTC) - prune[0].replace(tzinfo=UTC)).total_seconds() / 86400
+    assert age_days == pytest.approx(admin_notify.LINK_TTL_DAYS, abs=1)

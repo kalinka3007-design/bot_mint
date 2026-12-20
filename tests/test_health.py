@@ -15,18 +15,24 @@ def test_health_does_not_touch_database(monkeypatch):
     assert response.get_json() == {"status": "ok"}
 
 
-def test_database_health_without_database(monkeypatch):
+def test_database_health_reports_sqlite(monkeypatch, tmp_path):
+    """Без DATABASE_URL база — SQLite, и она тоже должна отвечать."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("SQLITE_PATH", str(tmp_path / "health.db"))
+    monkeypatch.setattr(db, "_SQLITE_CONN", None)
+    monkeypatch.setattr(db, "_SQLITE_PATH", None)
 
     client = flask_app.app.test_client()
     response = client.get("/health/db")
 
     assert response.status_code == 200
-    assert response.get_json() == {"status": "ok", "database": "not_configured"}
+    assert response.get_json() == {"status": "ok", "database": "sqlite"}
+
+    db.close()
 
 
 def test_database_health_reports_failure(monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", "postgresql://example.invalid/mintglow")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://example.invalid/studio")
 
     def fail():
         raise RuntimeError("database is down")

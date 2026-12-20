@@ -68,7 +68,7 @@ class DikidiClient:
             self._client = httpx.AsyncClient(
                 timeout=self.timeout,
                 follow_redirects=True,
-                headers={"User-Agent": "MintGlow-Telegram/1.0"},
+                headers={"User-Agent": "StudioBot-Telegram/1.0"},
                 limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
             )
         return self._client

@@ -5,6 +5,7 @@ os.environ.setdefault("TELEGRAM_TOKEN", "000000000:test-token")
 
 import bot
 import menu_views
+from content import STUDIO_NAME
 
 
 class FakeMessage:
@@ -150,4 +151,4 @@ def test_stats_command_allows_admin(monkeypatch):
 
     run(bot.stats_command(update, FakeContext()))
 
-    assert "Отчёт по боту MintGlow" in update.message.replies[-1]["text"]
+    assert f"Отчёт по боту {STUDIO_NAME}" in update.message.replies[-1]["text"]

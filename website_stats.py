@@ -1,16 +1,14 @@
-"""Отдельное хранилище статистики сайта MintGlow в Neon PostgreSQL."""
+"""Отдельное хранилище статистики заявок с сайта."""
 
 from __future__ import annotations
 
 import datetime
-import os
 import threading
 from collections import Counter
 from typing import Any
 
-from psycopg.types.json import Jsonb
-
-from db import connection
+from content import STUDIO_NAME
+from db import connection, is_postgres, json_param, now
 
 MSK = datetime.timezone(datetime.timedelta(hours=3))
 
@@ -26,6 +24,32 @@ ALLOWED_EVENTS = {
 
 _schema_lock = threading.Lock()
 _schema_ready = False
+
+# SQLite: тот же набор полей, JSON и время — текст в общем формате.
+_SCHEMA_SQL_SQLITE = (
+    """
+    CREATE TABLE IF NOT EXISTS website_stats_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_type TEXT NOT NULL,
+        session_id TEXT,
+        service_id TEXT,
+        service_name TEXT,
+        master_id TEXT,
+        master_name TEXT,
+        details TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_website_stats_created_at
+        ON website_stats_events (created_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_website_stats_event_type_created
+        ON website_stats_events (event_type, created_at)
+    """,
+)
+
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS website_stats_events (
@@ -49,9 +73,6 @@ CREATE INDEX IF NOT EXISTS idx_website_stats_event_type_created
 
 
 def _connect():
-    if not (os.getenv("DATABASE_URL") or "").strip():
-        raise RuntimeError("Не задан DATABASE_URL.")
-
     return connection()
 
 
@@ -67,7 +88,11 @@ def init_db() -> None:
             return
 
         with _connect() as conn:
-            conn.execute(_SCHEMA_SQL)
+            if is_postgres():
+                conn.execute(_SCHEMA_SQL)
+            else:
+                for statement in _SCHEMA_SQL_SQLITE:
+                    conn.execute(statement)
 
         _schema_ready = True
 
@@ -112,9 +137,10 @@ def record_event(
                 service_name,
                 master_id,
                 master_name,
-                details
+                details,
+                created_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 event_type,
@@ -123,7 +149,8 @@ def record_event(
                 _clean(service_name),
                 _clean(master_id, 64),
                 _clean(master_name),
-                Jsonb(details or {}),
+                json_param(details or {}),
+                now(),
             ),
         )
 
@@ -211,7 +238,7 @@ def build_report(day: datetime.date | None = None) -> str:
     date_text = data["day"].strftime("%d.%m.%Y")
 
     lines = [
-        "🌐 Статистика сайта MintGlow",
+        f"🌐 Статистика сайта {STUDIO_NAME}",
         f"За {date_text}",
         "",
         "👥 Посещения:",

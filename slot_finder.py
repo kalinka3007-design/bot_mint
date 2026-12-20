@@ -1253,7 +1253,7 @@ async def _ask_client_and_book(
 async def _process_pending_bookings(
     update: Update, context: ContextTypes.DEFAULT_TYPE, admin_id=None
 ):
-    """Создаёт и проверяет записи в DiKidi с защитой через Neon."""
+    """Создаёт и проверяет записи в DiKidi с защитой через базу."""
     if context.user_data.get("booking_in_progress"):
         await update.message.reply_text(slot_views.BOOKING_BUSY)
         return
@@ -1261,7 +1261,7 @@ async def _process_pending_bookings(
     context.user_data["booking_in_progress"] = True
 
     try:
-        # Пока операция не зарегистрирована в Neon, данные не удаляем.
+        # Пока операция не зарегистрирована в базе, данные не удаляем.
         bookings = context.user_data.get("pending_bookings", [])
         name = context.user_data.get("client_name", "")
         phone = context.user_data.get("client_phone", "")
@@ -1274,7 +1274,7 @@ async def _process_pending_bookings(
             await update.message.reply_text(text, reply_markup=kb(*rows))
             return
 
-        # Сначала регистрируем операцию и блокируем время в Neon.
+        # Сначала регистрируем операцию и блокируем время в базе.
         registration = await asyncio.to_thread(
             register_booking,
             attempt_id=attempt_id,
@@ -1292,7 +1292,7 @@ async def _process_pending_bookings(
                 log.warning("Повторная попытка бронирования заблокирована: %s", attempt_id)
             else:
                 log.error(
-                    "Не удалось зарегистрировать бронирование в Neon: %s",
+                    "Не удалось зарегистрировать бронирование в базе: %s",
                     registration.error_type,
                 )
             text, rows = slot_views.main_menu_only_screen(failure_text)

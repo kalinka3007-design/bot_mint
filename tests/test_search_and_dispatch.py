@@ -11,6 +11,7 @@ os.environ.setdefault("TELEGRAM_TOKEN", "000000000:test-token")
 import bot
 import slot_finder
 import stats_store
+from content import STUDIO_NAME
 from slot_logic import SERVICE_BY_ID, _moscow_today
 
 
@@ -374,7 +375,7 @@ def test_universal_callback_shows_stats_for_admin(monkeypatch):
     update = FakeUpdate("main:stats", user_id=42)
     run(bot.universal_callback(update, FakeContext()))
 
-    assert "Отчёт по боту MintGlow" in update.callback_query.edits[-1]["text"]
+    assert f"Отчёт по боту {STUDIO_NAME}" in update.callback_query.edits[-1]["text"]
 
 
 def test_universal_callback_sends_outdated_button_to_menu():

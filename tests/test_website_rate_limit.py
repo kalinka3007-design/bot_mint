@@ -15,14 +15,14 @@ def _clear_rate_limit_hits():
 def test_origin_from_environment(monkeypatch):
     monkeypatch.setenv(
         "WEBSITE_BOOKING_ORIGIN",
-        "https://mintglow.ru, https://taplink.cc",
+        "https://studio.example, https://taplink.cc",
     )
 
     client = flask_app.app.test_client()
     response = client.post(
         "/api/booking/slots",
         json={},
-        headers={"Origin": "https://mintglow.ru"},
+        headers={"Origin": "https://studio.example"},
     )
 
     assert response.status_code == 400

@@ -21,6 +21,7 @@ from telegram.ext import (
 )
 
 import admin_notify
+import db
 import menu_views
 import slot_views
 import stats_store
@@ -33,7 +34,7 @@ from booking_service import (
     reconcile_uncertain_locks,
     release_stale_booking_locks,
 )
-from content import BOOKING, MASTERS
+from content import BOOKING, MASTERS, STUDIO_NAME
 from menu_views import find_service
 from slot_finder import (
     SERVICE_BY_ID,
@@ -114,7 +115,7 @@ def build_report():
     now = datetime.datetime.now(MSK)
     f = stats["funnel"]
     lines = [
-        "📊 Отчёт по боту MintGlow",
+        f"📊 Отчёт по боту {STUDIO_NAME}",
         f"за {now.strftime('%d.%m.%Y')}",
         "",
         "👥 Активность:",
@@ -406,7 +407,7 @@ def main_menu_keyboard(user_id=None):
 
 
 MAIN_TEXT = (
-    "👋 Добро пожаловать в MintGlow!\n\n"
+    f"👋 Добро пожаловать в {STUDIO_NAME}!\n\n"
     "Здесь вы можете выбрать процедуру и мастера, "
     "посмотреть стоимость и записаться на удобное время.\n\n"
     "Выберите нужный раздел ниже. Если нужна помощь — "
@@ -1249,6 +1250,12 @@ async def _on_shutdown(application):
         log.info("Shared DiKidi booking client closed")
     except Exception:
         log.exception("Ошибка при закрытии общего клиента бронирования")
+
+    try:
+        db.close()
+        log.info("Соединение с базой закрыто")
+    except Exception:
+        log.exception("Ошибка при закрытии соединения с базой")
 
 
 # ==============================================

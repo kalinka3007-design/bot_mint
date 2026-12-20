@@ -1,4 +1,5 @@
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from threading import RLock
 from types import SimpleNamespace
 
@@ -39,6 +40,10 @@ class FakeConnection:
         return FakeCursor([])
 
 
+def _minutes_ago(moment: datetime) -> float:
+    return (datetime.now(UTC) - moment).total_seconds() / 60
+
+
 def _patch_db(monkeypatch, conn):
     monkeypatch.setattr(guard, "init_db", lambda: None)
     monkeypatch.setattr(guard, "_connect", lambda: conn)
@@ -55,8 +60,9 @@ def test_release_stale_locks_uses_default_ttl(monkeypatch):
     assert result == {"released": 1, "attempts": 1}
 
     delete_query, delete_params = conn.queries[0]
-    assert "make_interval" in delete_query
-    assert delete_params == (15, 20)
+    assert "created_at < %s" in delete_query
+    assert _minutes_ago(delete_params[0]) == pytest.approx(15, abs=1)
+    assert _minutes_ago(delete_params[1]) == pytest.approx(20, abs=1)
 
 
 def test_release_stale_locks_reads_ttl_from_env(monkeypatch):
@@ -67,7 +73,9 @@ def test_release_stale_locks_reads_ttl_from_env(monkeypatch):
 
     guard.release_stale_locks()
 
-    assert conn.queries[0][1] == (5, 15)
+    processing_cutoff, uncertain_cutoff = conn.queries[0][1]
+    assert _minutes_ago(processing_cutoff) == pytest.approx(5, abs=1)
+    assert _minutes_ago(uncertain_cutoff) == pytest.approx(15, abs=1)
 
 
 def test_release_stale_locks_ignores_broken_ttl(monkeypatch):
@@ -78,7 +86,9 @@ def test_release_stale_locks_ignores_broken_ttl(monkeypatch):
 
     guard.release_stale_locks()
 
-    assert conn.queries[0][1] == (15, 20)
+    processing_cutoff, uncertain_cutoff = conn.queries[0][1]
+    assert _minutes_ago(processing_cutoff) == pytest.approx(15, abs=1)
+    assert _minutes_ago(uncertain_cutoff) == pytest.approx(20, abs=1)
 
 
 def test_release_stale_locks_marks_hung_attempts(monkeypatch):
@@ -90,7 +100,9 @@ def test_release_stale_locks_marks_hung_attempts(monkeypatch):
     assert result == {"released": 2, "attempts": 1}
     update_query, update_params = conn.queries[1]
     assert "UPDATE booking_attempts" in update_query
-    assert update_params == (["attempt-1"],)
+    assert "WHERE attempt_id = %s" in update_query
+    assert update_params[1] == "attempt-1"
+    assert isinstance(update_params[0], datetime)
 
 
 def test_release_stale_locks_skips_update_without_rows(monkeypatch):

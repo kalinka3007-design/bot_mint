@@ -8,9 +8,16 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from psycopg.types.json import Jsonb
-
-from db import connection
+from db import (
+    connection,
+    is_postgres,
+    json_load,
+    json_param,
+    now,
+    parse_day,
+    parse_ts,
+    today,
+)
 
 _schema_lock = threading.Lock()
 _schema_ready = False
@@ -103,6 +110,56 @@ WHERE lock_row.attempt_id = attempt.attempt_id
 """
 
 
+# SQLite: те же таблицы, но типы проще. Время и дата — текст в одном формате,
+# JSON — тоже текст: сравнения и чтение делает прослойка db.py.
+_SCHEMA_SQLITE = (
+    """
+    CREATE TABLE IF NOT EXISTS booking_attempts (
+        attempt_id TEXT PRIMARY KEY,
+        user_id INTEGER,
+        phone_hash TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        status TEXT NOT NULL
+            CHECK (status IN ('processing', 'confirmed', 'uncertain')),
+        results TEXT NOT NULL DEFAULT '[]',
+        source TEXT NOT NULL DEFAULT 'telegram',
+        escalated_at TEXT,
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS booking_slot_locks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        attempt_id TEXT NOT NULL
+            REFERENCES booking_attempts(attempt_id),
+        master_id TEXT NOT NULL,
+        booking_date TEXT NOT NULL,
+        start_minute INTEGER NOT NULL,
+        end_minute INTEGER NOT NULL,
+        status TEXT NOT NULL
+            CHECK (status IN ('processing', 'confirmed', 'uncertain')),
+        created_at TEXT NOT NULL,
+        record_id TEXT,
+        record_date TEXT,
+        missing_since TEXT,
+        CHECK (start_minute >= 0),
+        CHECK (end_minute <= 1440),
+        CHECK (start_minute < end_minute)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_booking_slot_locks_lookup
+        ON booking_slot_locks (master_id, booking_date, status)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_booking_attempts_escalation
+        ON booking_attempts (finished_at)
+        WHERE status = 'uncertain' AND escalated_at IS NULL
+    """,
+)
+
+
 class SlotConflictError(RuntimeError):
     """Выбранное время уже занято или заблокировано другой заявкой."""
 
@@ -112,9 +169,7 @@ class InvalidBookingDurationError(ValueError):
 
 
 def _connect():
-    if not (os.getenv("DATABASE_URL") or "").strip():
-        raise RuntimeError("Не задан DATABASE_URL. Бронирование остановлено для безопасности.")
-
+    """Соединение с базой: SQLite по умолчанию, PostgreSQL при DATABASE_URL."""
     return connection()
 
 
@@ -130,7 +185,11 @@ def init_db() -> None:
             return
 
         with _connect() as conn:
-            conn.execute(_SCHEMA_SQL)
+            if is_postgres():
+                conn.execute(_SCHEMA_SQL)
+            else:
+                for statement in _SCHEMA_SQLITE:
+                    conn.execute(statement)
 
         _schema_ready = True
 
@@ -140,7 +199,8 @@ def lock_client_phone(phone: str) -> Iterator[None]:
     """
     Распределённая блокировка создания карточки DiKidi по номеру телефона.
 
-    Блокировка действует только в пределах транзакции Neon.
+    Блокировка действует в пределах транзакции: в PostgreSQL — распределённая,
+    в SQLite — на процесс.
     Исходный номер не сохраняется в базе и не попадает в журнал.
     """
     digits = "".join(char for char in str(phone or "") if char.isdigit())
@@ -155,9 +215,19 @@ def lock_client_phone(phone: str) -> Iterator[None]:
             "Невозможно безопасно заблокировать создание карточки: некорректный номер телефона."
         )
 
-    lock_name = f"mintglow:dikidi-client:{digits}"
+    if not is_postgres():
+        # SQLite живёт в одном процессе: хватает обычной блокировки.
+        lock = _phone_lock(digits)
+        if not lock.acquire(timeout=_PHONE_LOCK_TIMEOUT):
+            raise TimeoutError("Не удалось дождаться блокировки по номеру телефона.")
+        try:
+            yield
+        finally:
+            lock.release()
+        return
 
-    # Если Neon недоступен, блокировка не обходится.
+    lock_name = f"dikidi-client:{digits}"
+
     init_db()
 
     with _connect() as conn:
@@ -166,6 +236,21 @@ def lock_client_phone(phone: str) -> Iterator[None]:
             (lock_name,),
         )
         yield
+
+
+_PHONE_LOCKS: dict[str, threading.Lock] = {}
+_PHONE_LOCKS_LOCK = threading.Lock()
+_PHONE_LOCK_TIMEOUT = 60.0
+
+
+def _phone_lock(digits: str) -> threading.Lock:
+    """Блокировка на номер телефона внутри процесса."""
+    with _PHONE_LOCKS_LOCK:
+        lock = _PHONE_LOCKS.get(digits)
+        if lock is None:
+            lock = threading.Lock()
+            _PHONE_LOCKS[digits] = lock
+        return lock
 
 
 def _build_lock_entries(
@@ -253,7 +338,7 @@ def get_active_locks(
     """
     Возвращает активные интервалы блокировки мастера на указанную дату.
 
-    Функция только читает Neon и не изменяет заявки или блокировки.
+    Функция только читает базу и не изменяет заявки или блокировки.
     Время возвращается в минутах от начала суток.
     """
     master_id = str(master_id).strip()
@@ -329,8 +414,8 @@ def create_attempt(
         inserted = conn.execute(
             """
             INSERT INTO booking_attempts
-                (attempt_id, user_id, phone_hash, payload, status, source)
-            VALUES (%s, %s, %s, %s, 'processing', %s)
+                (attempt_id, user_id, phone_hash, payload, status, source, created_at)
+            VALUES (%s, %s, %s, %s, 'processing', %s, %s)
             ON CONFLICT (attempt_id) DO NOTHING
             RETURNING attempt_id
             """,
@@ -338,22 +423,26 @@ def create_attempt(
                 attempt_id,
                 int(user_id) if user_id is not None else None,
                 phone_hash,
-                Jsonb(payload),
+                json_param(payload),
                 source,
+                now(),
             ),
         ).fetchone()
 
         if inserted is None:
             return False
 
-        lock_keys = sorted({(entry["master_id"], entry["booking_date"]) for entry in lock_entries})
-
-        for master_id, booking_day in lock_keys:
-            lock_name = f"{master_id}:{booking_day.isoformat()}"
-            conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                (lock_name,),
+        if is_postgres():
+            lock_keys = sorted(
+                {(entry["master_id"], entry["booking_date"]) for entry in lock_entries}
             )
+
+            for master_id, booking_day in lock_keys:
+                lock_name = f"{master_id}:{booking_day.isoformat()}"
+                conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                    (lock_name,),
+                )
 
         for entry in lock_entries:
             conflict = conn.execute(
@@ -380,24 +469,24 @@ def create_attempt(
             if conflict is not None:
                 raise SlotConflictError("Это время уже заблокировано другой заявкой.")
 
-        with conn.cursor() as cursor:
-            cursor.executemany(
+        created_at = now()
+
+        for entry in lock_entries:
+            conn.execute(
                 """
                 INSERT INTO booking_slot_locks
                     (attempt_id, master_id, booking_date,
-                     start_minute, end_minute, status)
-                VALUES (%s, %s, %s, %s, %s, 'processing')
+                     start_minute, end_minute, status, created_at)
+                VALUES (%s, %s, %s, %s, %s, 'processing', %s)
                 """,
-                [
-                    (
-                        attempt_id,
-                        entry["master_id"],
-                        entry["booking_date"],
-                        entry["start_minute"],
-                        entry["end_minute"],
-                    )
-                    for entry in lock_entries
-                ],
+                (
+                    attempt_id,
+                    entry["master_id"],
+                    entry["booking_date"],
+                    entry["start_minute"],
+                    entry["end_minute"],
+                    created_at,
+                ),
             )
 
     return True
@@ -420,12 +509,12 @@ def finish_attempt(
             UPDATE booking_attempts
             SET status = %s,
                 results = %s,
-                finished_at = NOW()
+                finished_at = %s
             WHERE attempt_id = %s
               AND status = 'processing'
             RETURNING attempt_id
             """,
-            (status, Jsonb(results), attempt_id),
+            (status, json_param(results), now(), attempt_id),
         ).fetchone()
 
         if row is None:
@@ -462,7 +551,7 @@ def finish_attempt(
                   AND master_id = %s
                   AND (
                       (booking_date = %s AND start_minute = %s)
-                      OR (booking_date = %s + 1 AND start_minute = 0)
+                      OR (booking_date = %s AND start_minute = 0)
                   )
                   AND status IN ('confirmed', 'uncertain')
                 """,
@@ -473,7 +562,7 @@ def finish_attempt(
                     str(item["master_id"]),
                     booking_day,
                     start_minute,
-                    booking_day,
+                    booking_day + timedelta(days=1),
                 ),
             )
 
@@ -495,7 +584,7 @@ def finish_attempt(
                   AND master_id = %s
                   AND (
                       (booking_date = %s AND start_minute = %s)
-                      OR (booking_date = %s + 1 AND start_minute = 0)
+                      OR (booking_date = %s AND start_minute = 0)
                   )
                   AND status IN ('processing', 'uncertain')
                 """,
@@ -504,7 +593,7 @@ def finish_attempt(
                     str(item["master_id"]),
                     booking_day,
                     start_minute,
-                    booking_day,
+                    booking_day + timedelta(days=1),
                 ),
             )
 
@@ -533,24 +622,31 @@ def get_escalation_candidates(
             FROM booking_attempts
             WHERE status = 'uncertain'
               AND finished_at IS NOT NULL
-              AND finished_at <= NOW() - make_interval(mins => %s)
+              AND finished_at <= %s
               AND escalated_at IS NULL
             ORDER BY finished_at
             LIMIT %s
             """,
-            (min_age_minutes, limit),
+            (now() - timedelta(minutes=min_age_minutes), limit),
         ).fetchall()
 
-    return [
-        {
-            "attempt_id": str(row[0]),
-            "user_id": int(row[1]) if row[1] is not None else None,
-            "payload": row[2] if isinstance(row[2], dict) else {},
-            "results": row[3] if isinstance(row[3], list) else [],
-            "finished_at": row[4],
-        }
-        for row in rows
-    ]
+    candidates: list[dict[str, Any]] = []
+
+    for row in rows:
+        payload = json_load(row[2])
+        results = json_load(row[3])
+
+        candidates.append(
+            {
+                "attempt_id": str(row[0]),
+                "user_id": int(row[1]) if row[1] is not None else None,
+                "payload": payload if isinstance(payload, dict) else {},
+                "results": results if isinstance(results, list) else [],
+                "finished_at": parse_ts(row[4]),
+            }
+        )
+
+    return candidates
 
 
 def mark_escalated(attempt_ids: list[str]) -> int:
@@ -562,19 +658,26 @@ def mark_escalated(attempt_ids: list[str]) -> int:
 
     init_db()
 
-    with _connect() as conn:
-        rows = conn.execute(
-            """
-            UPDATE booking_attempts
-            SET escalated_at = NOW()
-            WHERE attempt_id = ANY(%s)
-              AND escalated_at IS NULL
-            RETURNING attempt_id
-            """,
-            (ids,),
-        ).fetchall()
+    marked = 0
+    moment = now()
 
-    return len(rows)
+    with _connect() as conn:
+        for attempt_id in ids:
+            row = conn.execute(
+                """
+                UPDATE booking_attempts
+                SET escalated_at = %s
+                WHERE attempt_id = %s
+                  AND escalated_at IS NULL
+                RETURNING attempt_id
+                """,
+                (moment, attempt_id),
+            ).fetchone()
+
+            if row is not None:
+                marked += 1
+
+    return marked
 
 
 def get_reconciliation_candidates(limit: int = 500) -> list[dict[str, Any]]:
@@ -591,11 +694,11 @@ def get_reconciliation_candidates(limit: int = 500) -> list[dict[str, Any]]:
             FROM booking_slot_locks
             WHERE status = 'confirmed'
               AND record_id IS NOT NULL
-              AND record_date >= CURRENT_DATE
+              AND record_date >= %s
             ORDER BY booking_date, id
             LIMIT %s
             """,
-            (limit,),
+            (today(), limit),
         ).fetchall()
 
     return [
@@ -604,7 +707,7 @@ def get_reconciliation_candidates(limit: int = 500) -> list[dict[str, Any]]:
             "attempt_id": str(row[1]),
             "record_id": str(row[2]),
             "master_id": str(row[3]),
-            "record_date": row[4],
+            "record_date": parse_day(row[4]),
         }
         for row in rows
     ]
@@ -633,12 +736,12 @@ def get_uncertain_lock_candidates(
             SELECT id, attempt_id, master_id, booking_date, start_minute
             FROM booking_slot_locks
             WHERE status = 'uncertain'
-              AND booking_date >= CURRENT_DATE
-              AND created_at <= NOW() - make_interval(mins => %s)
+              AND booking_date >= %s
+              AND created_at <= %s
             ORDER BY booking_date, id
             LIMIT %s
             """,
-            (min_age_minutes, limit),
+            (today(), now() - timedelta(minutes=min_age_minutes), limit),
         ).fetchall()
 
     return [
@@ -646,7 +749,7 @@ def get_uncertain_lock_candidates(
             "lock_id": int(row[0]),
             "attempt_id": str(row[1]),
             "master_id": str(row[2]),
-            "booking_date": row[3],
+            "booking_date": parse_day(row[3]),
             "start_minute": int(row[4]),
         }
         for row in rows
@@ -698,9 +801,14 @@ def confirm_uncertain_lock(
             WHERE attempt_id = %s
               AND status = 'uncertain'
               AND start_minute = 0
-              AND booking_date = %s::date + 1
+              AND booking_date = %s
             """,
-            (str(record_id), record_date, attempt_id, record_date),
+            (
+                str(record_id),
+                record_date,
+                attempt_id,
+                record_date + timedelta(days=1),
+            ),
         )
 
     return True
@@ -728,13 +836,17 @@ def release_uncertain_locks(attempt_id: str) -> int:
         conn.execute(
             """
             UPDATE booking_attempts
-            SET escalated_at = COALESCE(escalated_at, NOW())
+            SET escalated_at = COALESCE(escalated_at, %s)
             WHERE attempt_id = %s
             """,
-            (attempt_id,),
+            (now(), attempt_id),
         )
 
     return len(rows)
+
+
+# Сколько запись должна отсутствовать в журнале DiKidi, прежде чем снять блокировку.
+RECORD_MISSING_GRACE = timedelta(minutes=5)
 
 
 def update_record_presence(
@@ -763,13 +875,13 @@ def update_record_presence(
         row = conn.execute(
             """
             UPDATE booking_slot_locks
-            SET missing_since = COALESCE(missing_since, NOW())
+            SET missing_since = COALESCE(missing_since, %s)
             WHERE id = %s
               AND record_id = %s
               AND status = 'confirmed'
-            RETURNING missing_since <= NOW() - INTERVAL '5 minutes'
+            RETURNING missing_since <= %s
             """,
-            (lock_id, str(record_id)),
+            (now(), lock_id, str(record_id), now() - RECORD_MISSING_GRACE),
         ).fetchone()
 
         if row is None:
@@ -784,10 +896,10 @@ def update_record_presence(
             WHERE id = %s
               AND record_id = %s
               AND status = 'confirmed'
-              AND missing_since <= NOW() - INTERVAL '5 minutes'
+              AND missing_since <= %s
             RETURNING id
             """,
-            (lock_id, str(record_id)),
+            (lock_id, str(record_id), now() - RECORD_MISSING_GRACE),
         ).fetchone()
 
         return "released" if deleted is not None else "not_found"
@@ -821,34 +933,39 @@ def release_stale_locks() -> dict[str, int]:
     init_db()
 
     with _connect() as conn:
+        moment = now()
+
         rows = conn.execute(
             """
             DELETE FROM booking_slot_locks
             WHERE (
                     status = 'processing'
-                    AND created_at < NOW() - make_interval(mins => %s)
+                    AND created_at < %s
                 )
                OR (
                     status = 'uncertain'
-                    AND created_at < NOW() - make_interval(mins => %s)
+                    AND created_at < %s
                 )
             RETURNING attempt_id
             """,
-            (processing_ttl, uncertain_ttl),
+            (
+                moment - timedelta(minutes=processing_ttl),
+                moment - timedelta(minutes=uncertain_ttl),
+            ),
         ).fetchall()
 
         attempt_ids = sorted({str(row[0]) for row in rows})
 
-        if attempt_ids:
+        for attempt_id in attempt_ids:
             conn.execute(
                 """
                 UPDATE booking_attempts
                 SET status = 'uncertain',
-                    finished_at = COALESCE(finished_at, NOW())
-                WHERE attempt_id = ANY(%s)
+                    finished_at = COALESCE(finished_at, %s)
+                WHERE attempt_id = %s
                   AND status = 'processing'
                 """,
-                (attempt_ids,),
+                (moment, attempt_id),
             )
 
     return {"released": len(rows), "attempts": len(attempt_ids)}

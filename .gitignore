@@ -19,8 +19,10 @@ venv/
 .coverage
 htmlcov/
 
-# Резервные копии и временные файлы
+# База и резервные копии
+bot.db
+bot.db-wal
+bot.db-shm
 stats.json
 .backup/
-.neon
 node_modules/

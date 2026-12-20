@@ -24,6 +24,7 @@ from content import (
     PREP_TEXTS,
     PRICE_TEXTS,
     PROMO_TEXTS,
+    STUDIO_NAME,
     TELEGRAM_HIDDEN_SERVICE_IDS,
     URL_ASK,
     URL_ASK_FOLLOWUP,
@@ -488,7 +489,7 @@ def price_menu_screen(
         [_btn("🔹 Эстетика лица", "price:cosmetology")],
         main_menu_row(),
     ]
-    return hp("📋 Прайс-лист", f"📋 Прайс-лист MintGlow\n\n{hint}"), rows
+    return hp("📋 Прайс-лист", f"📋 Прайс-лист {STUDIO_NAME}\n\n{hint}"), rows
 
 
 def price_screen(code: str) -> tuple[str, list[Row]]:
@@ -643,7 +644,9 @@ def about_faq_screen() -> tuple[str, list[Row]]:
 
 
 def about_reviews_screen() -> tuple[str, list[Row]]:
-    body = "📖 Отзывы клиентов\n\nЧитайте реальные отзывы о студии MintGlow на Яндекс.Картах."
+    body = (
+        "📖 Отзывы клиентов\n\n" f"Читайте реальные отзывы о студии {STUDIO_NAME} на Яндекс.Картах."
+    )
     rows = [
         [_btn("📖 Читать отзывы", url=URL_CLIENT_REVIEWS)],
         [_btn("◀️ К разделу «О студии»", "main:about")],

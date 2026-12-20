@@ -92,7 +92,7 @@ def test_duplicate_registration_does_not_call_dikidi(monkeypatch):
 
 def test_registration_error_does_not_call_dikidi(monkeypatch):
     def fake_create_attempt(*args, **kwargs):
-        raise RuntimeError("Neon unavailable")
+        raise RuntimeError("база недоступна")
 
     def forbidden_client():
         raise AssertionError("DiKidi must not be called")
@@ -232,7 +232,7 @@ def test_journal_error_is_reported(monkeypatch):
     )
 
     def fake_finish(*args):
-        raise RuntimeError("Neon unavailable")
+        raise RuntimeError("база недоступна")
 
     monkeypatch.setattr(service, "finish_attempt", fake_finish)
 

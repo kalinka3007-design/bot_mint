@@ -24,7 +24,7 @@ from flask import Flask, jsonify, request
 import db
 import monitoring
 import website_stats
-from content import BOOKING, MASTERS
+from content import BOOKING, MASTERS, STUDIO_NAME
 from website_booking import (
     WebsiteBookingError,
     get_available_slots,
@@ -32,7 +32,7 @@ from website_booking import (
 )
 
 # Ошибки уровня ERROR уезжают в Sentry, если задан SENTRY_DSN. Без переменной
-# приложение работает как раньше: всё остаётся в логе Render.
+# приложение работает как раньше: всё остаётся в обычном логе процесса.
 monitoring.init_sentry()
 
 app = Flask(__name__)
@@ -72,33 +72,31 @@ def public_catalog_node(node):
 
 @app.route("/")
 def home():
-    return "MintGlow bot is running!"
+    return f"{STUDIO_NAME} bot is running!"
 
 
 @app.route("/health")
 def health():
-    """Liveness для Render: приложение отвечает, база намеренно не проверяется."""
+    """Liveness: приложение отвечает, база намеренно не проверяется."""
     return jsonify({"status": "ok"}), 200
 
 
 @app.route("/health/db")
 def health_database():
-    """Readiness: проверяет, что PostgreSQL (Neon) отвечает."""
-    if not db.database_url():
-        return jsonify({"status": "ok", "database": "not_configured"}), 200
-
+    """Readiness: проверяет, что база отвечает (SQLite или PostgreSQL)."""
     try:
         db.ping()
     except Exception:
-        log.exception("Health check: PostgreSQL недоступен")
+        log.exception("Health check: база недоступна")
         return jsonify({"status": "degraded", "database": "error"}), 503
 
-    return jsonify({"status": "ok", "database": "ok"}), 200
+    backend = "postgres" if db.is_postgres() else "sqlite"
+    return jsonify({"status": "ok", "database": backend}), 200
 
 
 @app.route("/api/public/catalog", methods=["GET"])
 def public_catalog():
-    """Публичный каталог услуг и мастеров для сайта MintGlow."""
+    """Публичный каталог услуг и мастеров для сайта студии."""
     catalog = {code: public_catalog_node(category) for code, category in BOOKING.items()}
 
     masters = {
@@ -239,7 +237,7 @@ def _client_ip() -> str:
 
     Берём последний элемент X-Forwarded-For: всё, что пришло в начале
     заголовка, клиент может прислать сам, а последний адрес дописывает наш
-    прокси (Render). С первым элементом лимиты обходились одним заголовком.
+    прокси. С первым элементом лимиты обходились одним заголовком.
     """
     forwarded = [
         part.strip()

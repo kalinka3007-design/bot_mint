@@ -1,9 +1,8 @@
 # stats_store.py
 """Единое хранилище статистики Telegram-бота.
 
-На Render статистика хранится в PostgreSQL (Neon), поэтому не теряется
-при перезапуске или новом развёртывании. Локальный JSON остаётся резервом
-для разработки без DATABASE_URL и источником однократной миграции.
+Если задан DATABASE_URL, статистика лежит в PostgreSQL и переживает
+перезапуск. Без него — в JSON-файле рядом с ботом (STATS_FILE).
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ from db import connection
 
 MSK = datetime.timezone(datetime.timedelta(hours=3))
 STATS_FILE = os.getenv("STATS_FILE", "stats.json")
-# Как часто сбрасывать накопленные изменения в Neon. Раньше запись шла на
+# Как часто сбрасывать накопленные изменения в базу. Раньше запись шла на
 # каждое действие в боте: одна и та же строка JSONB перезаписывалась целиком
 # до 15 раз за сессию пользователя.
 SAVE_INTERVAL_SECONDS = float(os.getenv("STATS_SAVE_INTERVAL_SECONDS", "15"))
@@ -40,7 +39,7 @@ _flusher_started = False
 log = logging.getLogger(__name__)
 
 _STATS_TABLE_SQL = """
-CREATE TABLE IF NOT EXISTS mintglow_bot_stats (
+CREATE TABLE IF NOT EXISTS bot_stats (
     id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     payload JSONB NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -301,7 +300,7 @@ def bump_category(code: str, by: int = 1) -> None:
 
 
 def _persist(payload: dict[str, Any]) -> None:
-    """Пишет снимок в Neon; без DATABASE_URL или при ошибке — в локальный JSON."""
+    """Пишет снимок в базу; без DATABASE_URL или при ошибке — в локальный JSON."""
     try:
         conn = _connect()
         if conn is None:
@@ -312,7 +311,7 @@ def _persist(payload: dict[str, Any]) -> None:
             conn.execute(_STATS_TABLE_SQL)
             conn.execute(
                 """
-                INSERT INTO mintglow_bot_stats (id, payload, updated_at)
+                INSERT INTO bot_stats (id, payload, updated_at)
                 VALUES (1, %s, NOW())
                 ON CONFLICT (id) DO UPDATE
                 SET payload = EXCLUDED.payload,
@@ -352,7 +351,7 @@ def save() -> None:
     """Отмечает статистику изменённой; запись в базу уходит в фоновый поток.
 
     В event loop бота только ставим флаг и будим поток-сбрасыватель: сетевой
-    запрос в Neon (сотни миллисекунд, а после сна базы — больше) не должен
+    запрос в базу (сотни миллисекунд, а после сна сервера — больше) не должен
     задерживать ответ пользователю. Запись происходит не чаще
     SAVE_INTERVAL_SECONDS и не позже следующего тика потока.
     """
@@ -403,7 +402,7 @@ def _flush_at_exit() -> None:
 
 
 def load() -> None:
-    """Загружает статистику из Neon и переносит старый stats.json при первом запуске."""
+    """Загружает статистику из базы; stats.json переносится при первом запуске."""
     try:
         conn = _connect()
         if conn is None:
@@ -414,20 +413,20 @@ def load() -> None:
 
         with conn:
             conn.execute(_STATS_TABLE_SQL)
-            row = conn.execute("SELECT payload FROM mintglow_bot_stats WHERE id = 1").fetchone()
+            row = conn.execute("SELECT payload FROM bot_stats WHERE id = 1").fetchone()
 
             if row is None:
                 saved = _read_file()
                 payload = saved if saved is not None else _snapshot()
                 conn.execute(
                     """
-                    INSERT INTO mintglow_bot_stats (id, payload, updated_at)
+                    INSERT INTO bot_stats (id, payload, updated_at)
                     VALUES (1, %s, NOW())
                     ON CONFLICT (id) DO NOTHING
                     """,
                     (Jsonb(payload),),
                 )
-                row = conn.execute("SELECT payload FROM mintglow_bot_stats WHERE id = 1").fetchone()
+                row = conn.execute("SELECT payload FROM bot_stats WHERE id = 1").fetchone()
 
         if row and isinstance(row[0], dict):
             _apply_saved(row[0])

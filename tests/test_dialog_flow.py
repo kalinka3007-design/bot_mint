@@ -367,7 +367,7 @@ def test_pending_bookings_report_registration_failure(monkeypatch, registration,
 
 def test_pending_bookings_requires_contacts(monkeypatch):
     monkeypatch.setattr(
-        slot_finder, "register_booking", lambda **kwargs: pytest.fail("Neon не должен вызываться")
+        slot_finder, "register_booking", lambda **kwargs: pytest.fail("база не должна вызываться")
     )
 
     update = FakeUpdate(text="ok")

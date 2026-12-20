@@ -10,6 +10,7 @@ os.environ.setdefault("TELEGRAM_TOKEN", "000000000:test-token")
 
 import admin_notify
 import bot
+from content import MASTERS, STUDIO_NAME
 
 
 class FakeUser:
@@ -123,7 +124,7 @@ def test_stats_callback_shows_report_to_admin(monkeypatch):
 
     run(bot.universal_callback(update, FakeContext()))
 
-    assert "Отчёт по боту MintGlow" in update.callback_query.edits[-1]["text"]
+    assert f"Отчёт по боту {STUDIO_NAME}" in update.callback_query.edits[-1]["text"]
 
 
 def test_outdated_button_leads_to_main_menu():
@@ -330,16 +331,17 @@ def test_master_card_and_unknown_master():
 def test_master_card_book_button_opens_booking(monkeypatch):
     """«📅 Записаться» в карточке мастера ведёт внутрь бота, а не в DiKidi."""
     called = []
+    code, master = next(iter(MASTERS.items()))
 
     async def fake_open(update, context, match):
         called.append(match)
 
     monkeypatch.setattr(bot, "open_master_booking", fake_open)
 
-    update = FakeUpdate("mb:alla")
+    update = FakeUpdate(f"mb:{code}")
     run(bot.book_master_callback(update, FakeContext()))
 
-    assert called == ["алла"]
+    assert called == [master["match"]]
 
 
 def test_master_card_book_button_for_unknown_master():
@@ -358,9 +360,10 @@ def test_book_master_callback_is_routed_by_dispatcher(monkeypatch):
 
     monkeypatch.setattr(bot, "open_master_booking", fake_open)
 
-    run(bot.universal_callback(FakeUpdate("mb:rimma"), FakeContext()))
+    code, master = next(iter(MASTERS.items()))
+    run(bot.universal_callback(FakeUpdate(f"mb:{code}"), FakeContext()))
 
-    assert called == ["римма"]
+    assert called == [master["match"]]
 
 
 def test_faq_screen():
@@ -503,7 +506,7 @@ def test_daily_report_sends_and_resets(monkeypatch):
 
     run(bot.send_daily_report(context))
 
-    assert "Отчёт по боту MintGlow" in context.bot.sent[-1]["text"]
+    assert f"Отчёт по боту {STUDIO_NAME}" in context.bot.sent[-1]["text"]
     assert resets == [True]
 
 
@@ -552,7 +555,7 @@ def test_reconcile_job_notifies_about_released_locks(monkeypatch):
 
 def test_reconcile_job_swallows_errors(monkeypatch, caplog):
     def broken():
-        raise RuntimeError("neon недоступен")
+        raise RuntimeError("база недоступна")
 
     monkeypatch.setattr(bot, "reconcile_deleted_bookings", broken)
     monkeypatch.setattr(bot, "reconcile_uncertain_locks", broken)

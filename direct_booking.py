@@ -931,7 +931,7 @@ def book_one(
             if resolved_client is None:
                 # Другой экземпляр бота мог создать карточку,
                 # пока этот запрос резервировал время.
-                # Блокируем номер в Neon и обязательно ищем повторно.
+                # Блокируем номер в базе и обязательно ищем повторно.
                 with lock_client_phone(client_phone):
                     resolved_client = _find_existing_client(
                         client,

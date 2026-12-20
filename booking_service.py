@@ -38,7 +38,7 @@ _uncertain_reconcile_lock = threading.Lock()
 
 @dataclass
 class BookingRegistrationResult:
-    """Результат регистрации заявки и блокировки времени в Neon."""
+    """Результат регистрации заявки и блокировки времени в защитном журнале."""
 
     registered: bool = False
     duplicate: bool = False
@@ -111,7 +111,7 @@ def register_booking(
     source: str,
 ) -> BookingRegistrationResult:
     """
-    Регистрирует заявку в Neon и блокирует выбранные интервалы.
+    Регистрирует заявку в базе и блокирует выбранные интервалы.
 
     DiKidi на этом этапе не вызывается.
     """
@@ -131,7 +131,7 @@ def register_booking(
         result.conflict = True
         return result
     except Exception as exc:
-        log.exception("Не удалось зарегистрировать заявку в Neon")
+        log.exception("Не удалось зарегистрировать заявку в базе")
         result.registration_error = True
         result.error_type = type(exc).__name__
         return result
@@ -153,10 +153,10 @@ def execute_registered_booking(
     client_phone: str,
 ) -> BookingOperationResult:
     """
-    Выполняет уже зарегистрированную в Neon заявку.
+    Выполняет уже зарегистрированную в базе заявку.
 
     Вызывает DiKidi, собирает результаты и сохраняет итоговый статус
-    в защитном журнале Neon.
+    в защитном журнале.
 
     Функция синхронная. Из асинхронного Telegram вызывается
     через asyncio.to_thread().
@@ -268,7 +268,7 @@ def execute_registered_booking(
         operation.journal_saved = True
     except Exception:
         log.exception(
-            "Не удалось сохранить результат бронирования в Neon: %s",
+            "Не удалось сохранить результат бронирования в базе: %s",
             attempt_id,
         )
 
@@ -535,9 +535,9 @@ def execute_booking(
     """
     Полный цикл бронирования для сайта и других синхронных вызовов.
 
-    Сначала регистрирует заявку в Neon.
+    Сначала регистрирует заявку в базе.
     Только после успешной регистрации обращается к DiKidi.
-    Затем сохраняет результат в Neon.
+    Затем сохраняет результат в базе.
     """
 
     registration = register_booking(

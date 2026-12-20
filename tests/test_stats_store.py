@@ -115,7 +115,7 @@ def test_save_never_writes_synchronously(store, monkeypatch):
     store.bump("starts")
     store.save()
 
-    # Сетевой запрос в Neon не должен выполняться в event loop обработчика.
+    # Запрос в базу не должен выполняться в event loop обработчика.
     assert written == []
     assert store._dirty is True
     assert store._FLUSH_EVENT.is_set()

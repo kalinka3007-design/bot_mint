@@ -1,4 +1,4 @@
-"""Безопасная подготовка и обработка онлайн-записи MintGlow."""
+"""Безопасная подготовка и обработка онлайн-записи с сайта."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 import admin_notify
 from booking_guard import get_active_locks
-from content import BOOKING
+from content import BOOKING, STUDIO_NAME
 from dikidi_client import DikidiClient
 
 log = logging.getLogger(__name__)
@@ -643,7 +643,7 @@ def _notify_website_booking_admin(
         ]
     else:
         lines = [
-            "🌐 НОВАЯ ЗАПИСЬ С САЙТА MINTGLOW",
+            f"🌐 НОВАЯ ЗАПИСЬ С САЙТА {STUDIO_NAME.upper()}",
             "",
             f"👤 Клиент: {client_name}",
             f"📞 Телефон: {client_phone}",
